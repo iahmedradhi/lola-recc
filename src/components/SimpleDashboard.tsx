@@ -5,7 +5,7 @@ import { AlertTriangle, CalendarClock, CheckCircle2, Repeat, Plus, BarChart3 } f
 import { useAuth, useData, useScoped } from "@/lib/store";
 import { Button, Card, CardHeader, Empty, PageHeader } from "./ui";
 import PaymentDrawer, { type PaymentAction } from "./PaymentDrawer";
-import { cn, daysUntil, fmtDate, fmtMoney, fmtMonth, isOpen, isOverdue, monthlyEquivalent, paidMonthOf, payableAmount, actualAmount, sum, toBase } from "@/lib/utils";
+import { cn, daysUntil, fmtDate, fmtMoney, fmtMonth, isOpen, isOverdue, monthlyEquivalent, paidMonthOf, payableAmount, actualAmount, sum, toBase, fmtPayable } from "@/lib/utils";
 
 function Big({ label, value, sub, tone, icon: Icon }: { label: string; value: string; sub: string; tone: "blue" | "green" | "red" | "grey"; icon: React.ElementType }) {
   const t = { blue: "text-blue-600 bg-blue-50", green: "text-emerald-600 bg-emerald-50", red: "text-red-600 bg-red-50", grey: "text-slate-500 bg-slate-100" }[tone];
@@ -143,7 +143,7 @@ export default function SimpleDashboard({ onShowFull }: { onShowFull: () => void
                         <span className="block text-slate-700">{fmtDate(p.dueDate)}</span>
                         <span className={days < 0 ? "text-red-600" : days <= 3 ? "text-amber-600" : "text-slate-400"}>{days < 0 ? `${-days} days late` : days === 0 ? "today" : `in ${days} days`}</span>
                       </span>
-                      <span className="tabular w-32 text-right text-sm font-semibold text-slate-900">{fmtMoney(payableAmount(p), p.currency)}</span>
+                      <span className="tabular w-32 text-right text-sm font-semibold text-slate-900">{fmtPayable(p)}</span>
                       {can("edit") && (
                         <Button size="sm" onClick={() => setDrawer({ id: p.id, action: "confirm" })}>
                           Mark paid

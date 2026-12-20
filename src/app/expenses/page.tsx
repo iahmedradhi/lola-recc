@@ -512,7 +512,7 @@ function ExpensesInner() {
                   <Td>{maps.entity.get(e.entityId)?.shortCode}</Td>
                   <Td className="max-w-[150px] truncate text-xs">{e.category}</Td>
                   <Td className="text-xs">{label.frequency(e.paymentFrequency)}</Td>
-                  <Td className="tabular whitespace-nowrap text-right">{fmtMoney(e.expectedAmount, e.currency)}</Td>
+                  <Td className="tabular whitespace-nowrap text-right">{e.expectedAmount ? fmtMoney(e.expectedAmount, e.currency) : "Varies"}</Td>
                   {!simple && <Td className="tabular whitespace-nowrap text-right text-slate-600">{fmtMoney(toBase(monthlyEquivalent(e), e.currency, settings), settings.baseCurrency)}</Td>}
                   <Td className="whitespace-nowrap text-xs">{e.status === "active" ? fmtDate(e.nextPaymentDate) : "—"}</Td>
                   {!simple && <Td className="whitespace-nowrap text-xs">{label.method(e.paymentMethod)}</Td>}

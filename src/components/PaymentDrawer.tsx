@@ -10,7 +10,7 @@ import { useAuth, useData } from "@/lib/store";
 import { getActor, updateRecord } from "@/lib/actions";
 import { syncNextPaymentDate } from "@/lib/schedule";
 import { PAYMENT_METHODS } from "@/lib/constants";
-import { cn, fmtDate, fmtDateTime, fmtMoney, isOpen, label, nowISO, payableAmount, todayISO } from "@/lib/utils";
+import { cn, fmtDate, fmtDateTime, fmtMoney, isOpen, label, nowISO, payableAmount, todayISO, fmtPayable } from "@/lib/utils";
 import type { Payment, PaymentStatus } from "@/lib/types";
 
 export type PaymentAction = "invoice" | "prepare" | "approve" | "send" | "confirm" | "reconcile" | "cancel" | "edit" | "reopen" | null;
@@ -116,9 +116,9 @@ export default function PaymentDrawer({
       invoiceDate: p.invoiceDate || todayISO(),
       invoiceAmount: String(p.invoiceAmount ?? p.expectedAmount ?? ""),
       paymentAccountId: p.paymentAccountId || "",
-      amountToPay: String(payableAmount(p)),
+      amountToPay: payableAmount(p) ? String(payableAmount(p)) : "",
       chequeNumber: p.chequeNumber || "",
-      paidAmount: String(payableAmount(p)),
+      paidAmount: payableAmount(p) ? String(payableAmount(p)) : "",
       paidDate: todayISO(),
       reference: p.reference || "",
       dueDate: p.dueDate,
@@ -222,7 +222,7 @@ export default function PaymentDrawer({
               <Button variant="outline" onClick={() => setAction(null)}>
                 Back
               </Button>
-              <Button onClick={submit} loading={busy} variant={action === "cancel" ? "danger" : "primary"}>
+              <Button onClick={submit} loading={busy} disabled={action === "confirm" && !(Number(form.paidAmount) > 0)} variant={action === "cancel" ? "danger" : "primary"}>
                 {simple && action === "cancel" ? "Cancel payment" : simple && action === "confirm" ? "Save as paid" : ACTION_LABEL[action]}
               </Button>
             </>
@@ -250,7 +250,7 @@ export default function PaymentDrawer({
           <div className="space-y-5">
             <div className="rounded-lg bg-slate-50 p-4">
               <p className="text-xs text-slate-500">{isOpen(p) ? `Due ${fmtDate(p.dueDate)}` : p.paidDate ? `Paid on ${fmtDate(p.paidDate)}` : label.payStatus(p.status)}</p>
-              <p className="tabular mt-1 text-2xl font-semibold text-slate-900">{fmtMoney(p.paidAmount ?? payableAmount(p), p.currency)}</p>
+              <p className="tabular mt-1 text-2xl font-semibold text-slate-900">{fmtPayable(p)}</p>
               <p className="mt-1 text-xs text-slate-500">
                 {label.method(p.paymentMethod)}
                 {p.invoiceNumber ? ` · Invoice #${p.invoiceNumber}` : ""}
@@ -422,7 +422,7 @@ export default function PaymentDrawer({
 
         {action === "confirm" && (
           <div className="grid grid-cols-2 gap-3">
-            <Field label={`Amount paid (${p.currency})`}>
+            <Field label={`Amount paid (${p.currency})`} hint={!p.expectedAmount ? "Enter the actual bill amount" : undefined}>
               <Input type="number" step="0.001" value={f("paidAmount")} onChange={set("paidAmount")} autoFocus />
             </Field>
             <Field label="Payment date">

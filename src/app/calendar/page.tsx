@@ -7,7 +7,7 @@ import { Button, Card, PageHeader, Select, Spinner, Table, Td, Th } from "@/comp
 import { PaymentStatusBadge } from "@/components/shared";
 import PaymentDrawer from "@/components/PaymentDrawer";
 import { PAYMENT_METHODS } from "@/lib/constants";
-import { cn, fmtDate, fmtMoney, groupBy, payableAmount, sum, toBase, toneForPayment } from "@/lib/utils";
+import { cn, fmtDate, fmtMoney, groupBy, payableAmount, sum, toBase, toneForPayment, fmtPayable } from "@/lib/utils";
 
 const toneDot = { green: "bg-emerald-500", orange: "bg-amber-500", red: "bg-red-500", blue: "bg-blue-500", grey: "bg-slate-400" };
 const toneChip = {
@@ -108,7 +108,7 @@ export default function CalendarPage() {
                     {items.slice(0, 4).map((p) => {
                       const t = toneForPayment(p, simple);
                       return (
-                        <button key={p.id} onClick={() => setDrawer(p.id)} className={cn("block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px]", toneChip[t])} title={`${maps.expense.get(p.expenseId)?.name} · ${fmtMoney(payableAmount(p), p.currency)}`}>
+                        <button key={p.id} onClick={() => setDrawer(p.id)} className={cn("block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px]", toneChip[t])} title={`${maps.expense.get(p.expenseId)?.name} · ${fmtPayable(p)}`}>
                           {maps.expense.get(p.expenseId)?.name}
                         </button>
                       );
@@ -140,7 +140,7 @@ export default function CalendarPage() {
                   <Td className="font-medium text-slate-800">{maps.expense.get(p.expenseId)?.name}</Td>
                   <Td>{maps.vendor.get(p.vendorId)?.name}</Td>
                   <Td>{maps.entity.get(p.entityId)?.shortCode}</Td>
-                  <Td className="tabular text-right">{fmtMoney(payableAmount(p), p.currency)}</Td>
+                  <Td className="tabular text-right">{fmtPayable(p)}</Td>
                   <Td>
                     <PaymentStatusBadge p={p} />
                   </Td>

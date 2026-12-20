@@ -173,8 +173,8 @@ function ViewInner() {
 
       {simple ? (
         <Card className="mb-4 grid grid-cols-2 gap-4 p-4 sm:grid-cols-5">
-          <Stat label="Amount each time" value={fmt(e.expectedAmount)} />
-          <Stat label="Per month" value={fmt(monthlyEquivalent(e))} />
+          <Stat label="Amount each time" value={e.expectedAmount ? fmt(e.expectedAmount) : "Varies"} sub={!e.expectedAmount && stats?.average !== undefined ? `average ${fmt(stats.average)}` : undefined} />
+          <Stat label="Per month" value={e.expectedAmount ? fmt(monthlyEquivalent(e)) : "Varies"} />
           <Stat label="Next payment" value={e.status === "active" ? fmtDate(e.nextPaymentDate) : "—"} />
           <Stat label="Last paid" value={fmt(stats?.lastActual)} />
           <Stat label="Total paid" value={fmt(stats?.totalPaid)} sub={`${stats?.paidCount ?? 0} payment(s)`} />
@@ -316,7 +316,7 @@ function ViewInner() {
                         {fmtDate(p.dueDate)}
                         {p.adHoc && <span className="ml-1 text-[10px] text-slate-400">one-off</span>}
                       </Td>
-                      <Td className="tabular text-right">{fmt(p.expectedAmount)}</Td>
+                      <Td className="tabular text-right">{p.expectedAmount ? fmt(p.expectedAmount) : "Varies"}</Td>
                       {!simple && <Td className="text-xs">{p.invoiceNumber || (p.invoiceDocId ? "attached" : "—")}</Td>}
                       {!simple && <Td className="tabular text-right">{fmt(p.invoiceAmount)}</Td>}
                       <Td className="tabular text-right font-medium">{fmt(p.paidAmount)}</Td>

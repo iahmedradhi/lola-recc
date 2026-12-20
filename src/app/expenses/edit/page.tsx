@@ -92,7 +92,8 @@ function EditInner() {
     if (!d.vendorId) errs.push("Vendor is required");
     if (!d.entityId) errs.push("Legal entity is required");
     if (!d.category) errs.push("Category is required");
-    if (!(d.expectedAmount > 0)) errs.push("Expected amount must be greater than zero");
+    if (d.costType === "fixed" && !(d.expectedAmount > 0)) errs.push("Amount is required for expenses that are the same every time");
+    if (!(d.expectedAmount >= 0)) errs.push("Amount can't be negative");
     if (!d.nextPaymentDate) errs.push("Next payment date is required");
     if (!d.startDate && d.nextPaymentDate) d.startDate = d.nextPaymentDate;
     if (d.paymentFrequency === "custom" && !(d.customIntervalDays! > 0)) errs.push("Custom frequency needs the number of days");
@@ -189,14 +190,14 @@ function EditInner() {
                 options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))}
               />
             </Field>
-            <Field label="Amount each time" required>
+            <Field label="Amount type">
+              <Select value={d.costType} onChange={(e) => set("costType", e.target.value as Expense["costType"])} options={[{ value: "fixed", label: "Same every time" }, { value: "variable", label: "Changes (e.g. electricity)" }]} />
+            </Field>
+            <Field label={d.costType === "variable" ? "Usual amount (optional)" : "Amount each time"} required={d.costType === "fixed"} hint={d.costType === "variable" ? "You enter the actual bill amount when you mark it paid" : undefined}>
               <div className="flex gap-2">
                 <Input type="number" step="0.001" min={0} value={d.expectedAmount || ""} onChange={(e) => set("expectedAmount", Number(e.target.value))} />
                 <Select className="w-24" value={d.currency} onChange={(e) => set("currency", e.target.value)} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
               </div>
-            </Field>
-            <Field label="Amount type">
-              <Select value={d.costType} onChange={(e) => set("costType", e.target.value as Expense["costType"])} options={[{ value: "fixed", label: "Same every time" }, { value: "variable", label: "Changes (e.g. electricity)" }]} />
             </Field>
             <Field label="How often" required>
               <Select value={d.paymentFrequency} onChange={(e) => setD((x) => (x ? { ...x, paymentFrequency: e.target.value as Expense["paymentFrequency"], billingFrequency: e.target.value as Expense["billingFrequency"] } : x))} options={FREQUENCIES} />
@@ -343,7 +344,7 @@ function EditInner() {
           <Field label="Fixed or variable" required>
             <Select value={d.costType} onChange={(e) => set("costType", e.target.value as Expense["costType"])} options={[{ value: "fixed", label: "Fixed" }, { value: "variable", label: "Variable (usage-based)" }]} />
           </Field>
-          <Field label="Expected amount (per payment)" required>
+          <Field label={d.costType === "variable" ? "Estimated amount (optional)" : "Expected amount (per payment)"} required={d.costType === "fixed"}>
             <Input type="number" step="0.001" min={0} value={d.expectedAmount || ""} onChange={(e) => set("expectedAmount", Number(e.target.value))} />
           </Field>
           <Field label="Currency" required>

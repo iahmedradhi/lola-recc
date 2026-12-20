@@ -10,7 +10,7 @@ import { useFeedback } from "@/components/feedback";
 import { exportExcel } from "@/lib/excel";
 import { getActor, updateRecord } from "@/lib/actions";
 import { needsInvoice } from "@/lib/metrics";
-import { basePath, cn, daysUntil, fmtDate, fmtMoney, groupBy, isOpen, isOverdue, label, nowISO, payableAmount, sum, todayISO } from "@/lib/utils";
+import { basePath, cn, daysUntil, fmtDate, fmtMoney, groupBy, isOpen, isOverdue, label, nowISO, payableAmount, sum, todayISO, fmtPayable } from "@/lib/utils";
 import type { Payment } from "@/lib/types";
 
 type TabKey = "cancelled" | "topay" | "bank" | "cheque" | "auto" | "manual" | "confirm" | "invoices" | "overdue" | "completed";
@@ -22,7 +22,7 @@ function PaymentsInner() {
   const { maps, settings, loading } = useData();
   const scoped = useScoped();
   const { can } = useAuth();
-  const { run, confirm } = useFeedback();
+  const { run, confirm, toast } = useFeedback();
   const simple = settings.simpleMode;
   const [tab, setTab] = useState<TabKey>((params.get("tab") as TabKey) || (simple ? "topay" : "bank"));
   const [q, setQ] = useState("");
@@ -86,7 +86,9 @@ function PaymentsInner() {
   const totals = [...groupBy(rows, (p) => p.currency).entries()].map(([c, ps]) => fmtMoney(sum(ps, payableAmount), c)).join(" · ");
 
   const bulkPaid = async () => {
-    const eligible = sel.filter(isOpen);
+    const unknown = sel.filter((p) => isOpen(p) && !payableAmount(p));
+    const eligible = sel.filter((p) => isOpen(p) && payableAmount(p) > 0);
+    if (unknown.length) toast(`${unknown.length} payment(s) have no amount yet — open each one and enter the bill amount.`, "info");
     if (!eligible.length) return;
     if (!(await confirm({ title: `Mark ${eligible.length} payment(s) as paid today?`, message: `Each is recorded at its expected/invoice amount, paid ${todayISO()}. ` + [...groupBy(eligible, (p) => p.currency).entries()].map(([c, ps]) => fmtMoney(sum(ps, payableAmount), c)).join(" · "), confirmLabel: "Mark paid" }))) return;
     await run(async () => {
@@ -302,7 +304,7 @@ function PaymentsInner() {
                     )}
                     {showMethod && <Td className="whitespace-nowrap text-xs">{label.method(p.paymentMethod)}</Td>}
                     <Td>{maps.entity.get(p.entityId)?.shortCode}</Td>
-                    <Td className="tabular whitespace-nowrap text-right font-medium">{fmtMoney(tab === "completed" ? p.paidAmount ?? payableAmount(p) : payableAmount(p), p.currency)}</Td>
+                    <Td className="tabular whitespace-nowrap text-right font-medium">{fmtPayable(p)}</Td>
                     <Td className="whitespace-nowrap text-xs">
                       {fmtDate(p.dueDate)}
                       {isOpen(p) && <span className={cn("block text-[11px]", d < 0 ? "text-red-600" : d <= 3 ? "text-amber-600" : "text-slate-400")}>{d < 0 ? `${-d}d overdue` : d === 0 ? "today" : `in ${d}d`}</span>}

@@ -99,6 +99,12 @@ export function isOverdue(p: Payment) {
 export function payableAmount(p: Payment) {
   return p.amountToPay ?? p.invoiceAmount ?? p.expectedAmount;
 }
+/** Amount to show for a payment; "Varies" when no amount is known yet. */
+export function fmtPayable(p: Payment) {
+  const paidish = p.status === "paid" || p.status === "reconciled";
+  const amt = paidish ? p.paidAmount ?? payableAmount(p) : payableAmount(p);
+  return !amt && !paidish ? "Varies" : fmtMoney(amt, p.currency);
+}
 export function actualAmount(p: Payment) {
   return p.paidAmount ?? p.invoiceAmount ?? p.amountToPay ?? p.expectedAmount;
 }

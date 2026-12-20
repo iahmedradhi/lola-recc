@@ -27,7 +27,7 @@ import { useFeedback } from "@/components/feedback";
 import SimpleDashboard from "@/components/SimpleDashboard";
 import { CURRENCIES, PAYMENT_METHODS, PAYMENT_STATUSES } from "@/lib/constants";
 import { buildAlerts, expenseStats, last12Months, needsInvoice, paidMonth } from "@/lib/metrics";
-import { actualAmount, cn, daysUntil, fmtDate, fmtMoney, fmtMonth, groupBy, isOpen, isOverdue, label, monthlyEquivalent, payableAmount, sum, toBase, todayISO } from "@/lib/utils";
+import { actualAmount, cn, daysUntil, fmtDate, fmtMoney, fmtMonth, groupBy, isOpen, isOverdue, label, monthlyEquivalent, payableAmount, sum, toBase, todayISO, fmtPayable } from "@/lib/utils";
 import type { Expense, Payment } from "@/lib/types";
 
 function Kpi({ label: l, value, sub, icon: Icon, tone = "blue", href }: { label: string; value: string; sub?: string; icon: React.ElementType; tone?: "blue" | "green" | "orange" | "red" | "grey"; href?: string }) {
@@ -330,7 +330,7 @@ export default function DashboardPage() {
                       <Td className="max-w-[180px] truncate font-medium text-slate-800">{e?.name}</Td>
                       <Td className="max-w-[140px] truncate">{maps.vendor.get(p.vendorId)?.name}</Td>
                       <Td>{maps.entity.get(p.entityId)?.shortCode}</Td>
-                      <Td className="tabular whitespace-nowrap text-right">{fmtMoney(payableAmount(p), p.currency)}</Td>
+                      <Td className="tabular whitespace-nowrap text-right">{fmtPayable(p)}</Td>
                       <Td className="whitespace-nowrap">
                         {fmtDate(p.dueDate)}
                         <span className={cn("block text-[11px]", d < 0 ? "text-red-600" : d <= 3 ? "text-amber-600" : "text-slate-400")}>
