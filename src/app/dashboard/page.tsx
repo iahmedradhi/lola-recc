@@ -24,6 +24,7 @@ import { ChartCard, Donut, MultiBar, SimpleBar, TrendLines } from "@/components/
 import { PaymentStatusBadge } from "@/components/shared";
 import PaymentDrawer, { type PaymentAction } from "@/components/PaymentDrawer";
 import { useFeedback } from "@/components/feedback";
+import SimpleDashboard from "@/components/SimpleDashboard";
 import { CURRENCIES, PAYMENT_METHODS, PAYMENT_STATUSES } from "@/lib/constants";
 import { buildAlerts, expenseStats, last12Months, needsInvoice, paidMonth } from "@/lib/metrics";
 import { actualAmount, cn, daysUntil, fmtDate, fmtMoney, fmtMonth, groupBy, isOpen, isOverdue, label, monthlyEquivalent, payableAmount, sum, toBase, todayISO } from "@/lib/utils";
@@ -66,6 +67,7 @@ export default function DashboardPage() {
   const [to, setTo] = useState("");
   const [basis, setBasis] = useState<"commitment" | "actual">("commitment");
   const [drawer, setDrawer] = useState<{ id: string; action: PaymentAction } | null>(null);
+  const [full, setFull] = useState(false);
 
   const dispCcy = currency || settings.baseCurrency;
   const conv = (amt: number, ccy: string) => (currency ? amt : toBase(amt, ccy, settings));
@@ -190,6 +192,8 @@ export default function DashboardPage() {
       </div>
     );
 
+  if (settings.simpleMode && !full) return <SimpleDashboard onShowFull={() => setFull(true)} />;
+
   const m = (v: number) => fmtMoney(v, dispCcy);
   const rangeLabel = from || to ? `${from ? fmtDate(from) : "…"} – ${to ? fmtDate(to) : "…"}` : fmtMonth(period);
   const hasFilters = currency || category || method || status || from || to;
@@ -200,11 +204,18 @@ export default function DashboardPage() {
         title="Dashboard"
         description={`${data.entityFilter === "all" ? "All entities" : maps.entity.get(data.entityFilter)?.name} · ${rangeLabel} · amounts in ${dispCcy}${currency ? "" : " (converted at Settings rates)"}`}
         actions={
-          can("edit") && (
+          <>
+          {settings.simpleMode && (
+            <Button variant="ghost" size="sm" onClick={() => setFull(false)}>
+              ← Simple view
+            </Button>
+          )}
+          {can("edit") && (
             <Button variant="outline" size="sm" onClick={() => run(async () => toast(`${await data.runSchedule()} new payment(s) scheduled`))}>
               <RefreshCw className="h-3.5 w-3.5" /> Refresh schedule
             </Button>
-          )
+          )}
+          </>
         }
       />
 
