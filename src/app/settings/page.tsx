@@ -77,6 +77,15 @@ export default function SettingsPage() {
             <Field label="Variable spend alert threshold (%)" hint="Flags a variable expense when it rises above this">
               <Input disabled={!admin} type="number" value={s.varianceThresholdPct} onChange={(e) => setS({ ...s, varianceThresholdPct: Number(e.target.value) })} />
             </Field>
+            <div className="col-span-2 rounded-lg border border-slate-200 p-3">
+              <label className="flex items-start gap-3 text-sm">
+                <input type="checkbox" className="mt-1" disabled={!admin} checked={s.simpleMode} onChange={(e) => setS({ ...s, simpleMode: e.target.checked })} />
+                <span>
+                  <b className="text-slate-800">Simple payment tracking</b>
+                  <span className="block text-xs text-slate-500">On: just mark payments as paid. Off: full workflow (prepare → approve → send to bank → confirm → reconcile) with Payment Center tabs per method.</span>
+                </span>
+              </label>
+            </div>
             <Field label="Schedule payments ahead (months)">
               <Input disabled={!admin} type="number" min={1} max={12} value={s.scheduleMonthsAhead} onChange={(e) => setS({ ...s, scheduleMonthsAhead: Number(e.target.value) })} />
             </Field>

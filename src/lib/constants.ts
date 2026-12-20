@@ -80,6 +80,7 @@ export const DEFAULT_FX: Record<string, number> = {
 
 export const DEFAULT_SETTINGS: Settings = {
   companyName: "Lola Group",
+  simpleMode: true,
   baseCurrency: "BHD",
   fxRates: DEFAULT_FX,
   varianceThresholdPct: 15,

@@ -1,5 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
+import { deleteField } from "firebase/firestore";
 import Link from "next/link";
 import { CheckCircle2, Circle, Printer, Upload, ExternalLink } from "lucide-react";
 import { Button, Drawer, Field, Input, Select, Stat, Textarea } from "./ui";
@@ -12,17 +13,18 @@ import { PAYMENT_METHODS } from "@/lib/constants";
 import { cn, fmtDate, fmtDateTime, fmtMoney, isOpen, label, nowISO, payableAmount, todayISO } from "@/lib/utils";
 import type { Payment, PaymentStatus } from "@/lib/types";
 
-export type PaymentAction = "invoice" | "prepare" | "approve" | "send" | "confirm" | "reconcile" | "cancel" | "edit" | null;
+export type PaymentAction = "invoice" | "prepare" | "approve" | "send" | "confirm" | "reconcile" | "cancel" | "edit" | "reopen" | null;
 
 const needsApproval = (p: Payment) => p.paymentMethod === "bank_transfer" || p.paymentMethod === "cheque";
 const isAutomatic = (p: Payment) => PAYMENT_METHODS.find((m) => m.value === p.paymentMethod)?.automatic ?? false;
 
-export function availableActions(p: Payment, canApprove: boolean): PaymentAction[] {
+export function availableActions(p: Payment, canApprove: boolean, simple = false): PaymentAction[] {
   const a: PaymentAction[] = [];
   if (!isOpen(p)) {
-    if (p.status === "paid") a.push("reconcile");
+    if (p.status === "paid") a.push(simple ? "reopen" : "reconcile");
     return a;
   }
+  if (simple) return ["confirm", "invoice", "edit", "cancel"];
   if (isAutomatic(p)) {
     a.push("confirm");
     if (!p.invoiceNumber) a.push("invoice");
@@ -44,14 +46,20 @@ const ACTION_LABEL: Record<Exclude<PaymentAction, null>, string> = {
   prepare: "Prepare payment",
   approve: "Approve",
   send: "Mark as sent to bank",
-  confirm: "Confirm payment",
+  confirm: "Mark as paid",
   reconcile: "Mark reconciled",
   cancel: "Cancel / skip",
   edit: "Edit amount or date",
+  reopen: "Undo paid",
 };
 
-function Timeline({ p }: { p: Payment }) {
-  const steps: { label: string; done: boolean; meta?: string }[] = isAutomatic(p)
+function Timeline({ p, simple }: { p: Payment; simple?: boolean }) {
+  const steps: { label: string; done: boolean; meta?: string }[] = simple
+    ? [
+        { label: "Invoice received", done: !!(p.invoiceNumber || p.invoiceDocId), meta: p.invoiceNumber ? `#${p.invoiceNumber}` : undefined },
+        { label: "Paid", done: !!p.confirmedAt, meta: p.confirmedAt ? `${p.confirmedBy} · ${fmtDate(p.paidDate)}` : undefined },
+      ]
+    : isAutomatic(p)
     ? [
         { label: "Scheduled", done: true, meta: fmtDate(p.dueDate) },
         { label: "Deduction confirmed", done: !!p.confirmedAt, meta: p.confirmedAt ? `${p.confirmedBy} · ${fmtDateTime(p.confirmedAt)}` : undefined },
@@ -88,7 +96,7 @@ export default function PaymentDrawer({
   onClose: () => void;
   initialAction?: PaymentAction;
 }) {
-  const { maps, accounts, documents, payments } = useData();
+  const { maps, accounts, documents, payments, settings } = useData();
   const { can } = useAuth();
   const { run } = useFeedback();
   const p = paymentId ? maps.payment.get(paymentId) : undefined;
@@ -174,6 +182,10 @@ export default function PaymentDrawer({
             if (e) await syncNextPaymentDate(e, payments, p.id);
           },
         );
+      case "reopen":
+        return save({ status: "pending", paidAmount: deleteField(), paidDate: deleteField(), confirmedAt: deleteField(), confirmedBy: deleteField() } as unknown as Partial<Payment>, "marked unpaid again", "Payment reopened", async () => {
+          if (e) await syncNextPaymentDate(e, payments);
+        });
       case "reconcile":
         return save({ status: "reconciled" }, "reconciled with bank statement", "Marked reconciled");
       case "cancel":
@@ -189,7 +201,7 @@ export default function PaymentDrawer({
     }
   };
 
-  const actions = can("edit") ? availableActions(p, can("approve")) : [];
+  const actions = can("edit") ? availableActions(p, can("approve"), settings.simpleMode) : [];
   const account = p.paymentAccountId ? maps.account.get(p.paymentAccountId) : undefined;
 
   return (
@@ -259,7 +271,7 @@ export default function PaymentDrawer({
             <div className="grid gap-5 sm:grid-cols-2">
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Progress</p>
-                <Timeline p={p} />
+                <Timeline p={p} simple={settings.simpleMode} />
               </div>
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Beneficiary</p>
@@ -374,6 +386,8 @@ export default function PaymentDrawer({
             </div>
           </div>
         )}
+
+        {action === "reopen" && <p className="text-sm text-slate-600">This puts the payment back to unpaid and removes the paid amount and date.</p>}
 
         {action === "reconcile" && <p className="text-sm text-slate-600">Confirm this payment has been matched to the bank or card statement.</p>}
 

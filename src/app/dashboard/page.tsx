@@ -345,8 +345,8 @@ export default function DashboardPage() {
                               <Button size="icon" variant="ghost" title="Upload / record invoice" onClick={() => setDrawer({ id: p.id, action: "invoice" })}>
                                 <Upload className="h-3.5 w-3.5" />
                               </Button>
-                              <Button size="sm" variant="outline" onClick={() => setDrawer({ id: p.id, action: null })}>
-                                Process
+                              <Button size="sm" variant={settings.simpleMode ? "primary" : "outline"} onClick={() => setDrawer({ id: p.id, action: settings.simpleMode ? "confirm" : null })}>
+                                {settings.simpleMode ? "Mark paid" : "Process"}
                               </Button>
                             </>
                           )}

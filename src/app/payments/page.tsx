@@ -5,7 +5,7 @@ import { Download, Printer, CheckCheck, Send } from "lucide-react";
 import { useAuth, useData, useScoped } from "@/lib/store";
 import { Button, Card, Empty, Input, PageHeader, Select, Spinner, Table, Tabs, Td, Th } from "@/components/ui";
 import { PaymentStatusBadge } from "@/components/shared";
-import PaymentDrawer from "@/components/PaymentDrawer";
+import PaymentDrawer, { type PaymentAction } from "@/components/PaymentDrawer";
 import { useFeedback } from "@/components/feedback";
 import { exportExcel } from "@/lib/excel";
 import { getActor, updateRecord } from "@/lib/actions";
@@ -13,7 +13,7 @@ import { needsInvoice } from "@/lib/metrics";
 import { basePath, cn, daysUntil, fmtDate, fmtMoney, groupBy, isOpen, isOverdue, label, nowISO, payableAmount, sum, todayISO } from "@/lib/utils";
 import type { Payment } from "@/lib/types";
 
-type TabKey = "bank" | "cheque" | "auto" | "manual" | "confirm" | "invoices" | "overdue" | "completed";
+type TabKey = "topay" | "bank" | "cheque" | "auto" | "manual" | "confirm" | "invoices" | "overdue" | "completed";
 
 const PRE_SEND = ["scheduled", "awaiting_invoice", "pending", "prepared", "approved"];
 
@@ -23,25 +23,36 @@ function PaymentsInner() {
   const scoped = useScoped();
   const { can } = useAuth();
   const { run, confirm } = useFeedback();
-  const [tab, setTab] = useState<TabKey>((params.get("tab") as TabKey) || "bank");
+  const simple = settings.simpleMode;
+  const [tab, setTab] = useState<TabKey>((params.get("tab") as TabKey) || (simple ? "topay" : "bank"));
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [horizon, setHorizon] = useState("60");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [drawer, setDrawer] = useState<string | null>(null);
+  const [drawerAction, setDrawerAction] = useState<PaymentAction>(null);
+  const openDrawer = (id: string, a: PaymentAction = null) => {
+    setDrawerAction(a);
+    setDrawer(id);
+  };
 
   useEffect(() => {
     const f = params.get("focus");
-    if (f) setDrawer(f);
+    if (f) openDrawer(f);
     const t = params.get("tab") as TabKey | null;
     if (t) setTab(t);
   }, [params]);
   useEffect(() => setSelected(new Set()), [tab]);
+  useEffect(() => {
+    if (simple && !["topay", "overdue", "completed"].includes(tab)) setTab("topay");
+    if (!simple && tab === "topay") setTab("bank");
+  }, [simple]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const groups = useMemo(() => {
     const ps = scoped.payments;
     const within = (p: Payment) => horizon === "all" || daysUntil(p.dueDate) <= Number(horizon);
     return {
+      topay: ps.filter((p) => isOpen(p) && within(p)),
       bank: ps.filter((p) => p.paymentMethod === "bank_transfer" && PRE_SEND.includes(p.status) && within(p)),
       cheque: ps.filter((p) => p.paymentMethod === "cheque" && PRE_SEND.includes(p.status) && within(p)),
       auto: ps.filter((p) => (p.paymentMethod === "card_auto" || p.paymentMethod === "direct_debit") && isOpen(p) && within(p)),
@@ -72,6 +83,19 @@ function PaymentsInner() {
   });
 
   const totals = [...groupBy(rows, (p) => p.currency).entries()].map(([c, ps]) => fmtMoney(sum(ps, payableAmount), c)).join(" · ");
+
+  const bulkPaid = async () => {
+    const eligible = sel.filter(isOpen);
+    if (!eligible.length) return;
+    if (!(await confirm({ title: `Mark ${eligible.length} payment(s) as paid today?`, message: `Each is recorded at its expected/invoice amount, paid ${todayISO()}. ` + [...groupBy(eligible, (p) => p.currency).entries()].map(([c, ps]) => fmtMoney(sum(ps, payableAmount), c)).join(" · "), confirmLabel: "Mark paid" }))) return;
+    await run(async () => {
+      for (const p of eligible) {
+        const name = maps.expense.get(p.expenseId)?.name ?? "Payment";
+        await updateRecord("payments", p.id, { status: "paid", paidAmount: payableAmount(p), paidDate: todayISO(), confirmedBy: getActor().name, confirmedAt: nowISO() }, `${name}: marked paid ${fmtMoney(payableAmount(p), p.currency)} (bulk)`, p.entityId, "payment");
+      }
+    }, `${eligible.length} payment(s) marked paid`);
+    setSelected(new Set());
+  };
 
   const bulk = async (kind: "approve" | "send") => {
     const eligible = sel.filter((p) => (kind === "approve" ? p.status === "prepared" : p.status === "approved" || (p.paymentMethod !== "bank_transfer" && p.paymentMethod !== "cheque" && ["pending", "prepared"].includes(p.status))));
@@ -131,7 +155,14 @@ function PaymentsInner() {
     );
 
   const showBank = tab === "bank" || tab === "cheque";
-  const tabs: { value: TabKey; label: string; count: number }[] = [
+  const showMethod = tab === "topay" || tab === "overdue" || tab === "completed";
+  const tabs: { value: TabKey; label: string; count: number }[] = simple
+    ? [
+        { value: "topay", label: "To pay", count: groups.topay.length },
+        { value: "overdue", label: "Overdue", count: groups.overdue.length },
+        { value: "completed", label: "Paid", count: groups.completed.length },
+      ]
+    : [
     { value: "bank", label: "Bank transfers", count: groups.bank.length },
     { value: "cheque", label: "Cheques", count: groups.cheque.length },
     { value: "auto", label: "Automatic card deductions", count: groups.auto.length },
@@ -188,14 +219,19 @@ function PaymentsInner() {
         {sel.length > 0 && can("edit") && (
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-brand-50/50 px-3 py-2 text-sm">
             <span className="font-medium text-slate-700">{sel.length} selected</span>
-            {can("approve") && (
+            <Button size="sm" onClick={bulkPaid}>
+              <CheckCheck className="h-3.5 w-3.5" /> Mark paid
+            </Button>
+            {!simple && can("approve") && (
               <Button size="sm" variant="outline" onClick={() => bulk("approve")}>
                 <CheckCheck className="h-3.5 w-3.5" /> Approve
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => bulk("send")}>
-              <Send className="h-3.5 w-3.5" /> Mark sent to bank
-            </Button>
+            {!simple && (
+              <Button size="sm" variant="outline" onClick={() => bulk("send")}>
+                <Send className="h-3.5 w-3.5" /> Mark sent to bank
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
               Clear
             </Button>
@@ -212,6 +248,7 @@ function PaymentsInner() {
                 </Th>
                 <Th>Expense / vendor</Th>
                 {showBank && <Th>Beneficiary &amp; bank</Th>}
+                {showMethod && <Th>Method</Th>}
                 <Th>Entity</Th>
                 <Th className="text-right">Amount</Th>
                 <Th>Due</Th>
@@ -245,6 +282,7 @@ function PaymentsInner() {
                         <span className="block truncate font-mono text-[11px] text-slate-400">{e?.bankAccountDetails || v?.iban || v?.accountNumber}</span>
                       </Td>
                     )}
+                    {showMethod && <Td className="whitespace-nowrap text-xs">{label.method(p.paymentMethod)}</Td>}
                     <Td>{maps.entity.get(p.entityId)?.shortCode}</Td>
                     <Td className="tabular whitespace-nowrap text-right font-medium">{fmtMoney(tab === "completed" ? p.paidAmount ?? payableAmount(p) : payableAmount(p), p.currency)}</Td>
                     <Td className="whitespace-nowrap text-xs">
@@ -263,9 +301,16 @@ function PaymentsInner() {
                       <PaymentStatusBadge p={p} />
                     </Td>
                     <Td>
-                      <Button size="sm" variant="outline" onClick={() => setDrawer(p.id)}>
-                        {can("edit") && isOpen(p) ? "Process" : "View"}
-                      </Button>
+                      <span className="flex justify-end gap-1">
+                        {can("edit") && isOpen(p) && (
+                          <Button size="sm" onClick={() => openDrawer(p.id, "confirm")}>
+                            Mark paid
+                          </Button>
+                        )}
+                        <Button size="sm" variant="outline" onClick={() => openDrawer(p.id)}>
+                          {simple ? "Open" : can("edit") && isOpen(p) ? "Process" : "View"}
+                        </Button>
+                      </span>
                     </Td>
                   </tr>
                 );
@@ -275,9 +320,9 @@ function PaymentsInner() {
         )}
       </Card>
       <p className="mt-3 text-[11px] text-slate-400">
-        Workflow: invoice received → prepared → approved (bank transfers &amp; cheques, by finance manager/admin) → sent to bank → payment confirmed → reconciled. Amounts in each payment&apos;s own currency; base {settings.baseCurrency}.
+        {simple ? "Simple mode: mark payments as paid when done. The full approval workflow can be switched on in Settings." : "Workflow: invoice received → prepared → approved (bank transfers & cheques, by finance manager/admin) → sent to bank → payment confirmed → reconciled."} Amounts in each payment&apos;s own currency; base {settings.baseCurrency}.
       </p>
-      {drawer && <PaymentDrawer paymentId={drawer} onClose={() => setDrawer(null)} />}
+      {drawer && <PaymentDrawer paymentId={drawer} initialAction={drawerAction} onClose={() => setDrawer(null)} />}
     </div>
   );
 }

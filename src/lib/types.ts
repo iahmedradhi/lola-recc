@@ -214,4 +214,5 @@ export interface Settings {
   departments: string[];
   costCenters: string[];
   companyName: string;
+  simpleMode: boolean;
 }
