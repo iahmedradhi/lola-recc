@@ -48,7 +48,7 @@ const ACTION_LABEL: Record<Exclude<PaymentAction, null>, string> = {
   send: "Mark as sent to bank",
   confirm: "Mark as paid",
   reconcile: "Mark reconciled",
-  cancel: "Cancel / skip",
+  cancel: "Cancel payment",
   edit: "Edit amount or date",
   reopen: "Undo paid",
 };
@@ -223,7 +223,7 @@ export default function PaymentDrawer({
                 Back
               </Button>
               <Button onClick={submit} loading={busy} variant={action === "cancel" ? "danger" : "primary"}>
-                {simple && action === "cancel" ? "Skip payment" : simple && action === "confirm" ? "Save as paid" : ACTION_LABEL[action]}
+                {simple && action === "cancel" ? "Cancel payment" : simple && action === "confirm" ? "Save as paid" : ACTION_LABEL[action]}
               </Button>
             </>
           ) : (
@@ -265,11 +265,9 @@ export default function PaymentDrawer({
                     Mark as paid
                   </Button>
                 ) : (
-                  p.status !== "cancelled" && (
-                    <Button variant="outline" className="w-full" onClick={() => setAction("reopen")}>
-                      Undo paid
-                    </Button>
-                  )
+                  <Button variant="outline" className="w-full" onClick={() => setAction("reopen")}>
+                    {p.status === "cancelled" ? "Restore payment" : "Undo paid"}
+                  </Button>
                 )}
                 <div className="mt-2 flex justify-center gap-4 text-xs">
                   <button className="text-brand-700 hover:underline" onClick={() => setUploadFor("invoice")}>
@@ -280,8 +278,8 @@ export default function PaymentDrawer({
                       <button className="text-brand-700 hover:underline" onClick={() => setAction("edit")}>
                         Change amount or date
                       </button>
-                      <button className="text-slate-500 hover:underline" onClick={() => setAction("cancel")}>
-                        Skip this payment
+                      <button className="text-red-600 hover:underline" onClick={() => setAction("cancel")}>
+                        Cancel payment
                       </button>
                     </>
                   )}
@@ -442,13 +440,13 @@ export default function PaymentDrawer({
           </div>
         )}
 
-        {action === "reopen" && <p className="text-sm text-slate-600">This puts the payment back to unpaid and removes the paid amount and date.</p>}
+        {action === "reopen" && <p className="text-sm text-slate-600">{p.status === "cancelled" ? "This puts the cancelled payment back on the to-pay list." : "This puts the payment back to unpaid and removes the paid amount and date."}</p>}
 
         {action === "reconcile" && <p className="text-sm text-slate-600">Confirm this payment has been matched to the bank or card statement.</p>}
 
         {action === "cancel" && (
-          <Field label="Reason">
-            <Textarea value={f("notes")} onChange={set("notes")} rows={3} placeholder="e.g. Not billed this month, subscription cancelled" />
+          <Field label="Reason (optional)">
+            <Textarea value={f("notes")} onChange={set("notes")} rows={3} placeholder="e.g. Not billed this month, paid with another invoice" />
           </Field>
         )}
 

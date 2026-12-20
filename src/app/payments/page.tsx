@@ -13,7 +13,7 @@ import { needsInvoice } from "@/lib/metrics";
 import { basePath, cn, daysUntil, fmtDate, fmtMoney, groupBy, isOpen, isOverdue, label, nowISO, payableAmount, sum, todayISO } from "@/lib/utils";
 import type { Payment } from "@/lib/types";
 
-type TabKey = "topay" | "bank" | "cheque" | "auto" | "manual" | "confirm" | "invoices" | "overdue" | "completed";
+type TabKey = "cancelled" | "topay" | "bank" | "cheque" | "auto" | "manual" | "confirm" | "invoices" | "overdue" | "completed";
 
 const PRE_SEND = ["scheduled", "awaiting_invoice", "pending", "prepared", "approved"];
 
@@ -44,7 +44,7 @@ function PaymentsInner() {
   }, [params]);
   useEffect(() => setSelected(new Set()), [tab]);
   useEffect(() => {
-    if (simple && !["topay", "overdue", "completed"].includes(tab)) setTab("topay");
+    if (simple && !["topay", "overdue", "completed", "cancelled"].includes(tab)) setTab("topay");
     if (!simple && tab === "topay") setTab("bank");
   }, [simple]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -60,6 +60,7 @@ function PaymentsInner() {
       confirm: ps.filter((p) => p.status === "awaiting_confirmation"),
       invoices: ps.filter((p) => isOpen(p) && needsInvoice(p, maps.expense.get(p.expenseId), horizon === "all" ? 99999 : Number(horizon))),
       overdue: ps.filter(isOverdue),
+      cancelled: ps.filter((p) => p.status === "cancelled").sort((a, b) => b.dueDate.localeCompare(a.dueDate)),
       completed: ps.filter((p) => p.status === "paid" || p.status === "reconciled").sort((a, b) => (b.paidDate || b.dueDate).localeCompare(a.paidDate || a.dueDate)),
     } as Record<TabKey, Payment[]>;
   }, [scoped.payments, maps.expense, horizon]);
@@ -94,6 +95,19 @@ function PaymentsInner() {
         await updateRecord("payments", p.id, { status: "paid", paidAmount: payableAmount(p), paidDate: todayISO(), confirmedBy: getActor().name, confirmedAt: nowISO() }, `${name}: marked paid ${fmtMoney(payableAmount(p), p.currency)} (bulk)`, p.entityId, "payment");
       }
     }, `${eligible.length} payment(s) marked paid`);
+    setSelected(new Set());
+  };
+
+  const bulkCancel = async () => {
+    const eligible = sel.filter(isOpen);
+    if (!eligible.length) return;
+    if (!(await confirm({ title: `Cancel ${eligible.length} payment(s)?`, message: "They move to the Cancelled tab and can be restored from there.", confirmLabel: "Cancel payments", danger: true }))) return;
+    await run(async () => {
+      for (const p of eligible) {
+        const name = maps.expense.get(p.expenseId)?.name ?? "Payment";
+        await updateRecord("payments", p.id, { status: "cancelled" }, `${name}: payment due ${p.dueDate} cancelled (bulk)`, p.entityId, "payment");
+      }
+    }, `${eligible.length} payment(s) cancelled`);
     setSelected(new Set());
   };
 
@@ -161,6 +175,7 @@ function PaymentsInner() {
         { value: "topay", label: "To pay", count: groups.topay.length },
         { value: "overdue", label: "Overdue", count: groups.overdue.length },
         { value: "completed", label: "Paid", count: groups.completed.length },
+        { value: "cancelled", label: "Cancelled", count: groups.cancelled.length },
       ]
     : [
     { value: "bank", label: "Bank transfers", count: groups.bank.length },
@@ -200,7 +215,7 @@ function PaymentsInner() {
             placeholder="All statuses"
             options={[...new Set(groups[tab].map((p) => p.status))].map((s) => ({ value: s, label: label.payStatus(s) }))}
           />}
-          {!["confirm", "overdue", "completed"].includes(tab) && (
+          {!["confirm", "overdue", "completed", "cancelled"].includes(tab) && (
             <Select
               className="w-40"
               value={horizon}
@@ -221,6 +236,9 @@ function PaymentsInner() {
             <span className="font-medium text-slate-700">{sel.length} selected</span>
             <Button size="sm" onClick={bulkPaid}>
               <CheckCheck className="h-3.5 w-3.5" /> Mark paid
+            </Button>
+            <Button size="sm" variant="outline" className="text-red-600" onClick={bulkCancel}>
+              Cancel
             </Button>
             {!simple && can("approve") && (
               <Button size="sm" variant="outline" onClick={() => bulk("approve")}>
