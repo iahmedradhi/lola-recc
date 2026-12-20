@@ -1,0 +1,134 @@
+rules_version = '2';
+
+// RECC – Firestore security rules
+// Roles: admin, finance_manager, accountant, viewer
+// users/{uid}.entityIds: [] = all entities, otherwise limited to listed entity IDs.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function me() { return get(userPath()).data; }
+    function isUser() { return signedIn() && exists(userPath()) && me().active == true; }
+    function role() { return me().role; }
+    function isAdmin() { return isUser() && role() == 'admin'; }
+    function isManager() { return isUser() && role() in ['admin', 'finance_manager']; }
+    function canEdit() { return isUser() && role() in ['admin', 'finance_manager', 'accountant']; }
+    function allEntities() { return me().entityIds.size() == 0; }
+    function entityOk(eid) { return allEntities() || eid in me().entityIds; }
+    function myEmail() { return request.auth.token.email.lower(); }
+
+    // ---------- Bootstrap (first administrator) ----------
+    match /meta/bootstrap {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && !exists(/databases/$(database)/documents/meta/bootstrap)
+        && request.resource.data.adminUid == request.auth.uid
+        && existsAfter(userPath());
+      allow update, delete: if false;
+    }
+
+    // ---------- Users & invitations ----------
+    match /users/{uid} {
+      allow read: if isUser() || (signedIn() && request.auth.uid == uid);
+      allow create: if signedIn() && request.auth.uid == uid && (
+        // first administrator, created together with meta/bootstrap
+        (!exists(/databases/$(database)/documents/meta/bootstrap)
+          && getAfter(/databases/$(database)/documents/meta/bootstrap).data.adminUid == request.auth.uid
+          && request.resource.data.role == 'admin')
+        ||
+        // accepting an invitation
+        (exists(/databases/$(database)/documents/invites/$(myEmail()))
+          && request.resource.data.email == myEmail()
+          && request.resource.data.role == get(/databases/$(database)/documents/invites/$(myEmail())).data.role
+          && request.resource.data.entityIds == get(/databases/$(database)/documents/invites/$(myEmail())).data.entityIds
+          && request.resource.data.active == true)
+      );
+      allow update: if isAdmin()
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt', 'name']));
+      allow delete: if isAdmin() && request.auth.uid != uid;
+    }
+
+    match /invites/{email} {
+      allow read: if isAdmin() || (signedIn() && email == myEmail());
+      allow create, update: if isAdmin() && email == request.resource.data.email;
+      allow delete: if isAdmin() || (signedIn() && email == myEmail());
+    }
+
+    // ---------- Reference data ----------
+    match /settings/{id} {
+      allow read: if isUser();
+      allow write: if isAdmin();
+    }
+
+    match /entities/{id} {
+      allow read: if isUser();
+      allow create, update: if isManager();
+      allow delete: if isAdmin();
+    }
+
+    match /vendors/{id} {
+      allow read: if isUser();
+      allow create, update: if canEdit();
+      allow delete: if isManager();
+    }
+
+    match /counters/{id} {
+      allow read, write: if canEdit();
+    }
+
+    // ---------- Entity-scoped records ----------
+    match /paymentAccounts/{id} {
+      allow read: if isUser() && entityOk(resource.data.entityId);
+      allow create: if isManager() && entityOk(request.resource.data.entityId);
+      allow update: if isManager() && entityOk(resource.data.entityId) && entityOk(request.resource.data.entityId);
+      allow delete: if isManager() && entityOk(resource.data.entityId);
+    }
+
+    match /expenses/{id} {
+      allow read: if isUser() && entityOk(resource.data.entityId);
+      allow create: if canEdit() && entityOk(request.resource.data.entityId);
+      allow update: if canEdit() && entityOk(resource.data.entityId) && entityOk(request.resource.data.entityId);
+      allow delete: if isManager() && entityOk(resource.data.entityId);
+    }
+
+    match /payments/{id} {
+      allow read: if isUser() && entityOk(resource.data.entityId);
+      allow create: if canEdit() && entityOk(request.resource.data.entityId);
+      // Only managers can move a payment into "approved".
+      allow update: if canEdit()
+        && entityOk(resource.data.entityId)
+        && entityOk(request.resource.data.entityId)
+        && (request.resource.data.status != 'approved'
+            || resource.data.status == 'approved'
+            || isManager());
+      allow delete: if isManager() && entityOk(resource.data.entityId);
+    }
+
+    match /documents/{id} {
+      allow read: if isUser() && entityOk(resource.data.entityId);
+      allow create, update: if canEdit() && entityOk(request.resource.data.entityId);
+      allow delete: if canEdit() && entityOk(resource.data.entityId);
+    }
+
+    match /documentChunks/{id} {
+      allow read: if isUser() && entityOk(resource.data.entityId);
+      allow create: if canEdit() && entityOk(request.resource.data.entityId);
+      allow delete: if canEdit() && entityOk(resource.data.entityId);
+      allow update: if false;
+    }
+
+    // ---------- Audit trail (append-only) ----------
+    match /activity/{id} {
+      allow read: if isManager() || (isUser() && allEntities());
+      allow create: if isUser() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
