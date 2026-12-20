@@ -229,6 +229,11 @@ function EditInner() {
         </Card>
       ) : (
       <div className="space-y-4">
+        {settings.simpleMode && (
+          <button className="text-xs font-medium text-brand-700 hover:underline" onClick={() => setMore(false)}>
+            − Fewer details (back to the short form)
+          </button>
+        )}
         <Section title="Basic information">
           <Field label="Expense name" required className="sm:col-span-2">
             <Input value={d.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Office rent – Seef" autoFocus />
