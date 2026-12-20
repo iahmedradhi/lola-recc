@@ -325,6 +325,11 @@ function PaymentsInner() {
                             Mark paid
                           </Button>
                         )}
+                        {can("edit") && isOpen(p) && simple && (
+                          <Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50 hover:text-red-700" onClick={() => openDrawer(p.id, "cancel")}>
+                            Cancel
+                          </Button>
+                        )}
                         <Button size="sm" variant="outline" onClick={() => openDrawer(p.id)}>
                           {simple ? "Open" : can("edit") && isOpen(p) ? "Process" : "View"}
                         </Button>
