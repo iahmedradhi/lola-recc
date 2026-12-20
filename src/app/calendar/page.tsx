@@ -20,6 +20,7 @@ const toneChip = {
 
 export default function CalendarPage() {
   const { maps, settings, loading, period, setPeriod } = useData();
+  const simple = settings.simpleMode;
   const scoped = useScoped();
   const [view, setView] = useState<"month" | "list">("month");
   const [method, setMethod] = useState("");
@@ -42,11 +43,11 @@ export default function CalendarPage() {
   return (
     <div>
       <PageHeader
-        title="Payment Calendar"
+        title={simple ? "Calendar" : "Payment Calendar"}
         description={`${monthPs.length} payment(s) due in ${format(month, "MMMM yyyy")} · ≈ ${fmtMoney(total, settings.baseCurrency)}`}
         actions={
           <>
-            <Select className="w-48" value={method} onChange={(e) => setMethod(e.target.value)} placeholder="All methods" options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))} />
+            {!simple && <Select className="w-48" value={method} onChange={(e) => setMethod(e.target.value)} placeholder="All methods" options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))} />}
             <div className="inline-flex rounded-lg bg-slate-200/60 p-0.5 text-xs">
               {(["month", "list"] as const).map((v) => (
                 <button key={v} onClick={() => setView(v)} className={cn("rounded-md px-3 py-1.5 capitalize", view === v ? "bg-white font-medium shadow-sm" : "text-slate-500")}>
@@ -67,12 +68,19 @@ export default function CalendarPage() {
         }
       />
       <div className="mb-3 flex flex-wrap gap-4 text-xs text-slate-500">
-        {[
-          ["green", "Paid / reconciled"],
-          ["blue", "Scheduled / prepared"],
-          ["orange", "Pending action"],
-          ["red", "Overdue"],
-        ].map(([t, l]) => (
+        {(simple
+          ? [
+              ["blue", "To pay"],
+              ["green", "Paid"],
+              ["red", "Overdue"],
+            ]
+          : [
+              ["green", "Paid / reconciled"],
+              ["blue", "Scheduled / prepared"],
+              ["orange", "Pending action"],
+              ["red", "Overdue"],
+            ]
+        ).map(([t, l]) => (
           <span key={t} className="flex items-center gap-1.5">
             <span className={cn("h-2 w-2 rounded-full", toneDot[t as keyof typeof toneDot])} /> {l}
           </span>
@@ -98,7 +106,7 @@ export default function CalendarPage() {
                   </div>
                   <div className="space-y-1">
                     {items.slice(0, 4).map((p) => {
-                      const t = toneForPayment(p);
+                      const t = toneForPayment(p, simple);
                       return (
                         <button key={p.id} onClick={() => setDrawer(p.id)} className={cn("block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px]", toneChip[t])} title={`${maps.expense.get(p.expenseId)?.name} · ${fmtMoney(payableAmount(p), p.currency)}`}>
                           {maps.expense.get(p.expenseId)?.name}

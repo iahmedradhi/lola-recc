@@ -103,6 +103,12 @@ export function actualAmount(p: Payment) {
   return p.paidAmount ?? p.invoiceAmount ?? p.amountToPay ?? p.expectedAmount;
 }
 
+export function simpleStatus(p: Payment) {
+  if (p.status === "cancelled") return "Cancelled";
+  if (p.status === "paid" || p.status === "reconciled") return "Paid";
+  return isOverdue(p) ? "Overdue" : "To pay";
+}
+
 export const label = {
   frequency: (v?: string) => FREQUENCIES.find((x) => x.value === v)?.label ?? v ?? "—",
   method: (v?: string) => PAYMENT_METHODS.find((x) => x.value === v)?.label ?? v ?? "—",
@@ -113,8 +119,9 @@ export const label = {
 
 export type Tone = "green" | "orange" | "red" | "blue" | "grey";
 
-export function toneForPayment(p: Payment): Tone {
+export function toneForPayment(p: Payment, simple = false): Tone {
   if (isOverdue(p)) return "red";
+  if (simple) return p.status === "paid" || p.status === "reconciled" ? "green" : p.status === "cancelled" ? "grey" : "blue";
   switch (p.status) {
     case "paid":
     case "reconciled":

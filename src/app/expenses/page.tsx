@@ -317,6 +317,7 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
 
 function ExpensesInner() {
   const { settings, maps, loading, payments } = useData();
+  const simple = settings.simpleMode;
   const scoped = useScoped();
   const { can } = useAuth();
   const params = useSearchParams();
@@ -438,8 +439,8 @@ function ExpensesInner() {
   return (
     <div>
       <PageHeader
-        title="Expense Register"
-        description={`${rows.length} expense(s) · active monthly commitment ${fmtMoney(totalMonthly, settings.baseCurrency)}`}
+        title={simple ? "Recurring Expenses" : "Expense Register"}
+        description={`${rows.length} expense(s) · about ${fmtMoney(totalMonthly, settings.baseCurrency)} per month`}
         actions={
           <>
             <Button variant="outline" onClick={doExport}>
@@ -465,8 +466,12 @@ function ExpensesInner() {
           <Input placeholder="Search name, ID, vendor, person…" value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
           <Select className="w-44" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="All categories" options={settings.categories.map((c) => ({ value: c, label: c }))} />
           <Select className="w-32" value={status} onChange={(e) => setStatus(e.target.value)} placeholder="All statuses" options={EXPENSE_STATUSES} />
-          <Select className="w-32" value={type} onChange={(e) => setType(e.target.value)} placeholder="Fixed & variable" options={[{ value: "fixed", label: "Fixed" }, { value: "variable", label: "Variable" }]} />
-          <Select className="w-48" value={method} onChange={(e) => setMethod(e.target.value)} placeholder="All methods" options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))} />
+          {!simple && (
+            <>
+              <Select className="w-32" value={type} onChange={(e) => setType(e.target.value)} placeholder="Fixed & variable" options={[{ value: "fixed", label: "Fixed" }, { value: "variable", label: "Variable" }]} />
+              <Select className="w-48" value={method} onChange={(e) => setMethod(e.target.value)} placeholder="All methods" options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))} />
+            </>
+          )}
           <Checkbox label="Show archived" checked={showArchived} onChange={setShowArchived} className="ml-1" />
         </div>
         {rows.length === 0 ? (
@@ -475,18 +480,20 @@ function ExpensesInner() {
           <Table>
             <thead>
               <tr>
-                <SortTh k="code">ID</SortTh>
+                {!simple && <SortTh k="code">ID</SortTh>}
                 <SortTh k="name">Expense</SortTh>
-                <SortTh k="vendor">Vendor</SortTh>
+                {!simple && <SortTh k="vendor">Vendor</SortTh>}
                 <SortTh k="entity">Entity</SortTh>
                 <SortTh k="category">Category</SortTh>
                 <Th>Frequency</Th>
-                <Th className="text-right">Expected</Th>
-                <SortTh k="monthly" className="text-right">
-                  Monthly ({settings.baseCurrency})
-                </SortTh>
+                <Th className="text-right">{simple ? "Amount" : "Expected"}</Th>
+                {!simple && (
+                  <SortTh k="monthly" className="text-right">
+                    Monthly ({settings.baseCurrency})
+                  </SortTh>
+                )}
                 <SortTh k="next">Next payment</SortTh>
-                <Th>Method</Th>
+                {!simple && <Th>Method</Th>}
                 <SortTh k="status">Status</SortTh>
                 <Th />
               </tr>
@@ -494,21 +501,21 @@ function ExpensesInner() {
             <tbody>
               {rows.map((e) => (
                 <tr key={e.id} className={cn("hover:bg-slate-50/60", e.archived && "opacity-60")}>
-                  <Td className="whitespace-nowrap font-mono text-xs text-slate-500">{e.code}</Td>
+                  {!simple && <Td className="whitespace-nowrap font-mono text-xs text-slate-500">{e.code}</Td>}
                   <Td className="max-w-[220px]">
                     <Link href={`/expenses/view/?id=${e.id}`} className="block truncate font-medium text-slate-800 hover:text-brand-700">
                       {e.name}
                     </Link>
-                    <span className="text-[11px] text-slate-400">{e.costType === "fixed" ? "Fixed" : "Variable"}{e.responsible ? ` · ${e.responsible}` : ""}</span>
+                    <span className="text-[11px] text-slate-400">{simple ? maps.vendor.get(e.vendorId)?.name : `${e.costType === "fixed" ? "Fixed" : "Variable"}${e.responsible ? ` · ${e.responsible}` : ""}`}</span>
                   </Td>
-                  <Td className="max-w-[160px] truncate">{maps.vendor.get(e.vendorId)?.name}</Td>
+                  {!simple && <Td className="max-w-[160px] truncate">{maps.vendor.get(e.vendorId)?.name}</Td>}
                   <Td>{maps.entity.get(e.entityId)?.shortCode}</Td>
                   <Td className="max-w-[150px] truncate text-xs">{e.category}</Td>
                   <Td className="text-xs">{label.frequency(e.paymentFrequency)}</Td>
                   <Td className="tabular whitespace-nowrap text-right">{fmtMoney(e.expectedAmount, e.currency)}</Td>
-                  <Td className="tabular whitespace-nowrap text-right text-slate-600">{fmtMoney(toBase(monthlyEquivalent(e), e.currency, settings), settings.baseCurrency)}</Td>
+                  {!simple && <Td className="tabular whitespace-nowrap text-right text-slate-600">{fmtMoney(toBase(monthlyEquivalent(e), e.currency, settings), settings.baseCurrency)}</Td>}
                   <Td className="whitespace-nowrap text-xs">{e.status === "active" ? fmtDate(e.nextPaymentDate) : "—"}</Td>
-                  <Td className="whitespace-nowrap text-xs">{label.method(e.paymentMethod)}</Td>
+                  {!simple && <Td className="whitespace-nowrap text-xs">{label.method(e.paymentMethod)}</Td>}
                   <Td>
                     <ExpenseStatusBadge e={e} />
                   </Td>

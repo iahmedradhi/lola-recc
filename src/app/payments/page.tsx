@@ -155,7 +155,7 @@ function PaymentsInner() {
     );
 
   const showBank = tab === "bank" || tab === "cheque";
-  const showMethod = tab === "topay" || tab === "overdue" || tab === "completed";
+  const showMethod = !simple && (tab === "topay" || tab === "overdue" || tab === "completed");
   const tabs: { value: TabKey; label: string; count: number }[] = simple
     ? [
         { value: "topay", label: "To pay", count: groups.topay.length },
@@ -176,16 +176,16 @@ function PaymentsInner() {
   return (
     <div>
       <PageHeader
-        title="Payment Center"
-        description="Prepare, approve and confirm payments. Transfers, cheques and card payments are executed outside RECC, through your banks."
+        title="Payments"
+        description={simple ? "Every scheduled payment. Mark each one as paid once it's done." : "Prepare, approve and confirm payments. Transfers, cheques and card payments are executed outside RECC, through your banks."}
         actions={
           <>
             <Button variant="outline" onClick={doExport}>
               <Download className="h-4 w-4" /> Export {sel.length ? `(${sel.length})` : ""}
             </Button>
-            <Button variant="outline" disabled={!sel.length} onClick={() => window.open(`${basePath()}/payments/print/?ids=${sel.map((p) => p.id).join(",")}`, "_blank")}>
+            {!simple && <Button variant="outline" disabled={!sel.length} onClick={() => window.open(`${basePath()}/payments/print/?ids=${sel.map((p) => p.id).join(",")}`, "_blank")}>
               <Printer className="h-4 w-4" /> Print instructions {sel.length ? `(${sel.length})` : ""}
-            </Button>
+            </Button>}
           </>
         }
       />
@@ -193,13 +193,13 @@ function PaymentsInner() {
       <Card>
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
           <Input placeholder="Search expense, vendor, invoice, reference…" value={q} onChange={(e) => setQ(e.target.value)} className="w-72" />
-          <Select
+          {!simple && <Select
             className="w-44"
             value={status}
             onChange={(e) => setStatus(e.target.value)}
             placeholder="All statuses"
             options={[...new Set(groups[tab].map((p) => p.status))].map((s) => ({ value: s, label: label.payStatus(s) }))}
-          />
+          />}
           {!["confirm", "overdue", "completed"].includes(tab) && (
             <Select
               className="w-40"
@@ -252,9 +252,9 @@ function PaymentsInner() {
                 <Th>Entity</Th>
                 <Th className="text-right">Amount</Th>
                 <Th>Due</Th>
-                <Th>Invoice</Th>
-                {tab === "completed" && <Th>Paid</Th>}
-                <Th>Responsible</Th>
+                {!simple && <Th>Invoice</Th>}
+                {tab === "completed" && <Th>Paid on</Th>}
+                {!simple && <Th>Responsible</Th>}
                 <Th>Status</Th>
                 <Th />
               </tr>
@@ -289,14 +289,14 @@ function PaymentsInner() {
                       {fmtDate(p.dueDate)}
                       {isOpen(p) && <span className={cn("block text-[11px]", d < 0 ? "text-red-600" : d <= 3 ? "text-amber-600" : "text-slate-400")}>{d < 0 ? `${-d}d overdue` : d === 0 ? "today" : `in ${d}d`}</span>}
                     </Td>
-                    <Td className="text-xs">{p.invoiceNumber ? `#${p.invoiceNumber}` : p.invoiceDocId ? "Attached" : e?.invoiceRequired ? <span className="text-amber-600">Missing</span> : "n/a"}</Td>
+                    {!simple && <Td className="text-xs">{p.invoiceNumber ? `#${p.invoiceNumber}` : p.invoiceDocId ? "Attached" : e?.invoiceRequired ? <span className="text-amber-600">Missing</span> : "n/a"}</Td>}
                     {tab === "completed" && (
                       <Td className="whitespace-nowrap text-xs">
                         {fmtDate(p.paidDate)}
                         <span className="block text-[11px] text-slate-400">{p.reference || p.chequeNumber}</span>
                       </Td>
                     )}
-                    <Td className="text-xs">{e?.responsible || "—"}</Td>
+                    {!simple && <Td className="text-xs">{e?.responsible || "—"}</Td>}
                     <Td>
                       <PaymentStatusBadge p={p} />
                     </Td>
@@ -319,9 +319,9 @@ function PaymentsInner() {
           </Table>
         )}
       </Card>
-      <p className="mt-3 text-[11px] text-slate-400">
+      {!simple && <p className="mt-3 text-[11px] text-slate-400">
         {simple ? "Simple mode: mark payments as paid when done. The full approval workflow can be switched on in Settings." : "Workflow: invoice received → prepared → approved (bank transfers & cheques, by finance manager/admin) → sent to bank → payment confirmed → reconciled."} Amounts in each payment&apos;s own currency; base {settings.baseCurrency}.
-      </p>
+      </p>}
       {drawer && <PaymentDrawer paymentId={drawer} initialAction={drawerAction} onClose={() => setDrawer(null)} />}
     </div>
   );

@@ -56,6 +56,8 @@ function EditInner() {
   const [busy, setBusy] = useState(false);
   const [vendorModal, setVendorModal] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [more, setMore] = useState(false);
+  const simpleForm = settings.simpleMode && !more;
 
   useEffect(() => {
     if (loading || d) return;
@@ -66,7 +68,7 @@ function EditInner() {
       setD(dup ? { ...rest, name: `${rest.name} (copy)`, status: "active", archived: false } : { ...rest, code });
     } else {
       const ent = entityFilter !== "all" ? maps.entity.get(entityFilter) : entities.length === 1 ? entities[0] : undefined;
-      setD(blank(ent?.id || "", ent?.currency || settings.baseCurrency));
+      setD({ ...blank(ent?.id || "", ent?.currency || settings.baseCurrency), invoiceRequired: !settings.simpleMode });
     }
   }, [loading, id, dup, maps, entities, entityFilter, settings.baseCurrency, d]);
 
@@ -121,7 +123,7 @@ function EditInner() {
     <div className="pb-20">
       <PageHeader
         title={id ? `Edit ${d.code}` : dup ? "Duplicate expense" : "New recurring expense"}
-        description={id ? d.name : "Every field marked * is required. Schedules are generated from the next payment date and payment frequency."}
+        description={id ? d.name : settings.simpleMode ? "Enter it once. Upcoming payments are created automatically from the next payment date." : "Every field marked * is required. Schedules are generated from the next payment date and payment frequency."}
         actions={
           <>
             <Button variant="outline" onClick={() => router.back()}>
@@ -140,6 +142,91 @@ function EditInner() {
           ))}
         </div>
       )}
+      {simpleForm ? (
+        <Card className="max-w-3xl">
+          <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
+            <Field label="Expense name" required className="sm:col-span-2">
+              <Input value={d.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Office rent – Seef" autoFocus />
+            </Field>
+            <Field label="Paid to (vendor)" required>
+              <div className="flex gap-2">
+                <Select
+                  value={d.vendorId}
+                  onChange={(e) => {
+                    const v = maps.vendor.get(e.target.value);
+                    setD((x) => (x ? { ...x, vendorId: e.target.value, category: x.category || v?.category || "" } : x));
+                  }}
+                  placeholder="Select vendor"
+                  options={vendors.filter((v) => v.active || v.id === d.vendorId).map((v) => ({ value: v.id, label: v.name }))}
+                />
+                <Button variant="outline" size="icon" className="h-9 w-9 shrink-0" title="New vendor" onClick={() => setVendorModal(true)}>
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
+            </Field>
+            <Field label="Entity" required>
+              <Select
+                value={d.entityId}
+                onChange={(e) => {
+                  const ent = maps.entity.get(e.target.value);
+                  setD((x) => (x ? { ...x, entityId: e.target.value, currency: id ? x.currency : ent?.currency || x.currency, paymentAccountId: undefined } : x));
+                }}
+                placeholder="Select entity"
+                options={entities.filter((e) => e.active).map((e) => ({ value: e.id, label: e.name }))}
+              />
+            </Field>
+            <Field label="Category" required>
+              <Select value={d.category} onChange={(e) => set("category", e.target.value)} placeholder="Select category" options={settings.categories.map((x) => ({ value: x, label: x }))} />
+            </Field>
+            <Field label="Payment method">
+              <Select
+                value={d.paymentMethod}
+                onChange={(e) => {
+                  const m = PAYMENT_METHODS.find((x) => x.value === e.target.value)!;
+                  setD((x) => (x ? { ...x, paymentMethod: m.value, automatic: m.automatic } : x));
+                }}
+                options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))}
+              />
+            </Field>
+            <Field label="Amount each time" required>
+              <div className="flex gap-2">
+                <Input type="number" step="0.001" min={0} value={d.expectedAmount || ""} onChange={(e) => set("expectedAmount", Number(e.target.value))} />
+                <Select className="w-24" value={d.currency} onChange={(e) => set("currency", e.target.value)} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
+              </div>
+            </Field>
+            <Field label="Amount type">
+              <Select value={d.costType} onChange={(e) => set("costType", e.target.value as Expense["costType"])} options={[{ value: "fixed", label: "Same every time" }, { value: "variable", label: "Changes (e.g. electricity)" }]} />
+            </Field>
+            <Field label="How often" required>
+              <Select value={d.paymentFrequency} onChange={(e) => setD((x) => (x ? { ...x, paymentFrequency: e.target.value as Expense["paymentFrequency"], billingFrequency: e.target.value as Expense["billingFrequency"] } : x))} options={FREQUENCIES} />
+            </Field>
+            {d.paymentFrequency === "custom" ? (
+              <Field label="Every how many days" required>
+                <Input type="number" min={1} value={d.customIntervalDays ?? ""} onChange={(e) => set("customIntervalDays", numOrUndef(e.target.value))} />
+              </Field>
+            ) : (
+              <div className="hidden sm:block" />
+            )}
+            <Field label="Next payment date" required>
+              <Input type="date" value={d.nextPaymentDate} onChange={(e) => setD((x) => (x ? { ...x, nextPaymentDate: e.target.value, startDate: id ? x.startDate : e.target.value } : x))} />
+            </Field>
+            <Field label="Ends on" hint="Leave empty if it continues">
+              <Input type="date" value={d.endDate || ""} onChange={(e) => set("endDate", e.target.value || undefined)} />
+            </Field>
+            <Field label="Notes" className="sm:col-span-2">
+              <Textarea value={d.description || ""} onChange={(e) => set("description", e.target.value)} rows={2} />
+            </Field>
+            <p className="text-xs text-slate-500 sm:col-span-2">
+              About <b>{fmtMoney(monthlyEquivalent(d), d.currency)}</b> per month · <b>{fmtMoney(monthlyEquivalent(d) * 12, d.currency)}</b> per year
+            </p>
+          </div>
+          <div className="border-t border-slate-100 px-5 py-3">
+            <button className="text-xs font-medium text-brand-700 hover:underline" onClick={() => setMore(true)}>
+              + More details (department, contract renewal, bank details…)
+            </button>
+          </div>
+        </Card>
+      ) : (
       <div className="space-y-4">
         <Section title="Basic information">
           <Field label="Expense name" required className="sm:col-span-2">
@@ -324,6 +411,7 @@ function EditInner() {
           </Field>
         </Section>
       </div>
+      )}
       <div className="fixed bottom-0 left-0 right-0 z-20 flex justify-end gap-2 border-t border-slate-200 bg-white/95 px-6 py-3 backdrop-blur lg:left-60">
         <Button variant="outline" onClick={() => router.back()}>
           Cancel

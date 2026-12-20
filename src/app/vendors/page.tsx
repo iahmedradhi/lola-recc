@@ -12,6 +12,7 @@ import type { Vendor } from "@/lib/types";
 
 function VendorsInner() {
   const { vendors, expenses, payments, maps, settings, loading } = useData();
+  const simple = settings.simpleMode;
   const { can } = useAuth();
   const params = useSearchParams();
   const [q, setQ] = useState("");
@@ -110,11 +111,11 @@ function VendorsInner() {
                 <Th>Vendor</Th>
                 <Th>Category</Th>
                 <Th>Contact</Th>
-                <Th>Bank</Th>
+                {!simple && <Th>Bank</Th>}
                 <Th className="text-right">Expenses</Th>
-                <Th className="text-right">Monthly ({settings.baseCurrency})</Th>
-                <Th className="text-right">Paid 12m ({settings.baseCurrency})</Th>
-                <Th>Status</Th>
+                <Th className="text-right">Per month ({settings.baseCurrency})</Th>
+                <Th className="text-right">Paid last 12 months</Th>
+                {!simple && <Th>Status</Th>}
                 <Th />
               </tr>
             </thead>
@@ -129,13 +130,15 @@ function VendorsInner() {
                       {v.contactName}
                       <span className="block text-slate-400">{v.email}</span>
                     </Td>
-                    <Td className="text-xs">{v.bankName || "—"}</Td>
+                    {!simple && <Td className="text-xs">{v.bankName || "—"}</Td>}
                     <Td className="text-right">{s?.count ?? 0}</Td>
                     <Td className="tabular text-right">{fmtMoney(s?.monthly ?? 0, settings.baseCurrency)}</Td>
                     <Td className="tabular text-right">{fmtMoney(s?.paid12 ?? 0, settings.baseCurrency)}</Td>
-                    <Td>
-                      <Badge tone={v.active ? "green" : "grey"}>{v.active ? "Active" : "Inactive"}</Badge>
-                    </Td>
+                    {!simple && (
+                      <Td>
+                        <Badge tone={v.active ? "green" : "grey"}>{v.active ? "Active" : "Inactive"}</Badge>
+                      </Td>
+                    )}
                     <Td>
                       {can("edit") && (
                         <Button

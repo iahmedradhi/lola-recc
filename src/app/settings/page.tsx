@@ -1,5 +1,6 @@
 "use client";
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { Download, RefreshCw } from "lucide-react";
 import { useAuth, useData } from "@/lib/store";
 import { Button, Card, CardHeader, Field, Input, PageHeader, Select, Textarea } from "@/components/ui";
@@ -118,6 +119,14 @@ export default function SettingsPage() {
         <Card>
           <CardHeader title="Maintenance" />
           <div className="space-y-4 p-5 text-sm text-slate-600">
+            {s.simpleMode && (
+              <div className="flex flex-wrap gap-2">
+                <span className="w-full text-xs text-slate-500">Hidden from the sidebar in simple mode:</span>
+                <Link href="/entities/"><Button size="sm" variant="outline">Entities</Button></Link>
+                <Link href="/accounts/"><Button size="sm" variant="outline">Payment accounts</Button></Link>
+                <Link href="/activity/"><Button size="sm" variant="outline">Activity log</Button></Link>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-4">
               <p>Create any missing scheduled payments now (also runs automatically when someone opens the app).</p>
               <Button variant="outline" disabled={!can("edit")} onClick={() => run(async () => toast(`${await data.runSchedule()} new payment(s) scheduled`))}>

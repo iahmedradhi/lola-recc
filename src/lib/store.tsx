@@ -375,6 +375,10 @@ export function useData() {
   return c;
 }
 
+export function useSimple() {
+  return useData().settings.simpleMode;
+}
+
 /** Records filtered by the global entity selector. */
 export function useScoped() {
   const d = useData();

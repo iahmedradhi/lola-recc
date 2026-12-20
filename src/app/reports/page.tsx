@@ -33,6 +33,10 @@ function ReportsInner() {
     if (p) setR(p);
   }, [params]);
   const base = settings.baseCurrency;
+  const simple = settings.simpleMode;
+  const reportList = simple
+    ? REPORTS.filter((x) => x.key !== "variance").map((x) => (x.key === "commitments" ? { ...x, title: "Recurring expenses", desc: "What you pay regularly, per month and per year" } : x.key === "aging" ? { ...x, title: "Unpaid & overdue", desc: "Open payments, oldest first" } : x))
+    : REPORTS;
   const b = (amt: number, ccy: string) => toBase(amt, ccy, settings);
   const ent = (id: string) => maps.entity.get(id)?.shortCode || "";
   const exp = scoped.expenses.filter((e) => !e.archived);
@@ -42,21 +46,20 @@ function ReportsInner() {
   const report = useMemo((): { columns: string[]; rows: Row[]; money: string[]; totals?: Row; chart?: React.ReactNode } => {
     switch (r) {
       case "commitments": {
-        const rows = active.map((e) => ({
-          ID: e.code,
+        const rows: Row[] = active.map((e) => ({
+          ...(simple ? {} : { ID: e.code }),
           Expense: e.name,
           Vendor: maps.vendor.get(e.vendorId)?.name,
           Entity: ent(e.entityId),
           Category: e.category,
-          Type: e.costType,
+          ...(simple ? {} : { Type: e.costType }),
           Frequency: label.frequency(e.paymentFrequency),
           Currency: e.currency,
           "Per payment": e.expectedAmount,
-          Monthly: Number(monthlyEquivalent(e).toFixed(3)),
-          Annual: Number((monthlyEquivalent(e) * 12).toFixed(3)),
+          ...(simple ? {} : { Monthly: Number(monthlyEquivalent(e).toFixed(3)), Annual: Number((monthlyEquivalent(e) * 12).toFixed(3)) }),
           [`Monthly ${base}`]: Number(b(monthlyEquivalent(e), e.currency).toFixed(3)),
           [`Annual ${base}`]: Number(b(monthlyEquivalent(e) * 12, e.currency).toFixed(3)),
-          Method: label.method(e.paymentMethod),
+          ...(simple ? {} : { Method: label.method(e.paymentMethod) }),
         }));
         return {
           columns: Object.keys(rows[0] || { ID: 0 }),
@@ -66,7 +69,7 @@ function ReportsInner() {
         };
       }
       case "history": {
-        const rows = paid
+        const rows: Row[] = paid
           .filter((p) => (p.paidDate || p.dueDate) >= from && (p.paidDate || p.dueDate) <= to)
           .sort((a, c) => (a.paidDate || "").localeCompare(c.paidDate || ""))
           .map((p) => {
@@ -77,14 +80,12 @@ function ReportsInner() {
               Vendor: maps.vendor.get(p.vendorId)?.name,
               Entity: ent(p.entityId),
               Category: e?.category,
-              "Invoice no.": p.invoiceNumber,
-              Method: label.method(p.paymentMethod),
-              Reference: p.reference || p.chequeNumber,
+              ...(simple ? {} : { "Invoice no.": p.invoiceNumber, Method: label.method(p.paymentMethod), Reference: p.reference || p.chequeNumber }),
               Currency: p.currency,
-              Expected: p.expectedAmount,
+              ...(simple ? {} : { Expected: p.expectedAmount }),
               Paid: actualAmount(p),
               [`Paid ${base}`]: Number(b(actualAmount(p), p.currency).toFixed(3)),
-              Status: label.payStatus(p.status),
+              ...(simple ? {} : { Status: label.payStatus(p.status) }),
             };
           });
         return { columns: Object.keys(rows[0] || { "Paid date": 0 }), rows, money: ["Expected", "Paid", `Paid ${base}`], totals: { [`Paid ${base}`]: sum(rows, (x) => Number(x[`Paid ${base}`])) } };
@@ -163,7 +164,7 @@ function ReportsInner() {
       case "aging": {
         const open = scoped.payments.filter((p) => ["scheduled", "awaiting_invoice", "pending", "prepared", "approved", "awaiting_confirmation"].includes(p.status) && daysUntil(p.dueDate) <= 30);
         const bucket = (d: number) => (d >= 0 ? "Not yet due (≤30d)" : d >= -30 ? "1–30 days overdue" : d >= -60 ? "31–60 days overdue" : d >= -90 ? "61–90 days overdue" : "90+ days overdue");
-        const rows = open
+        const rows: Row[] = open
           .sort((a, c) => a.dueDate.localeCompare(c.dueDate))
           .map((p) => ({
             "Due date": p.dueDate,
@@ -174,8 +175,8 @@ function ReportsInner() {
             Currency: p.currency,
             Amount: payableAmount(p),
             [`Amount ${base}`]: Number(b(payableAmount(p), p.currency).toFixed(3)),
-            Status: label.payStatus(p.status),
-            Overdue: isOverdue(p) ? "Yes" : "",
+            Status: simple ? (isOverdue(p) ? "Overdue" : "To pay") : label.payStatus(p.status),
+            ...(simple ? {} : { Overdue: isOverdue(p) ? "Yes" : "" }),
           }));
         return { columns: Object.keys(rows[0] || { "Due date": 0 }), rows, money: ["Amount", `Amount ${base}`], totals: { [`Amount ${base}`]: sum(rows, (x) => Number(x[`Amount ${base}`])) } };
       }
@@ -198,7 +199,7 @@ function ReportsInner() {
         return { columns: Object.keys(rows[0] || { Vendor: 0 }), rows, money: [`Monthly ${base}`, `Annual ${base}`, `Paid 12m ${base}`], totals: { [`Annual ${base}`]: sum(rows, (x) => Number(x[`Annual ${base}`])), [`Paid 12m ${base}`]: sum(rows, (x) => Number(x[`Paid 12m ${base}`])) } };
       }
     }
-  }, [r, active, exp, paid, scoped, maps, settings, from, to, entities, allPayments]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [r, active, exp, paid, scoped, maps, settings, from, to, entities, allPayments, simple]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading)
     return (
@@ -206,7 +207,7 @@ function ReportsInner() {
         <Spinner />
       </div>
     );
-  const meta = REPORTS.find((x) => x.key === r)!;
+  const meta = reportList.find((x) => x.key === r) || reportList[0];
   const fmtCell = (c: string, v: unknown) => {
     if (v === undefined || v === null || v === "") return "—";
     if (report.money.includes(c) && typeof v === "number") return fmtMoney(v, c.includes(base) ? base : undefined);
@@ -216,10 +217,10 @@ function ReportsInner() {
 
   return (
     <div>
-      <PageHeader title="Reports & Analytics" description="All figures come from live records. Export any report to Excel." />
+      <PageHeader title={simple ? "Reports" : "Reports & Analytics"} description="Export any report to Excel or print it." />
       <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
         <Card className="no-print h-fit p-2">
-          {REPORTS.map((x) => (
+          {reportList.map((x) => (
             <button key={x.key} onClick={() => setR(x.key)} className={cn("block w-full rounded-lg px-3 py-2 text-left", r === x.key ? "bg-brand-50" : "hover:bg-slate-50")}>
               <span className={cn("block text-sm font-medium", r === x.key ? "text-brand-700" : "text-slate-800")}>{x.title}</span>
               <span className="block text-[11px] text-slate-500">{x.desc}</span>

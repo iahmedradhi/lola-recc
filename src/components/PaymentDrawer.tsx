@@ -201,6 +201,7 @@ export default function PaymentDrawer({
     }
   };
 
+  const simple = settings.simpleMode;
   const actions = can("edit") ? availableActions(p, can("approve"), settings.simpleMode) : [];
   const account = p.paymentAccountId ? maps.account.get(p.paymentAccountId) : undefined;
 
@@ -222,7 +223,7 @@ export default function PaymentDrawer({
                 Back
               </Button>
               <Button onClick={submit} loading={busy} variant={action === "cancel" ? "danger" : "primary"}>
-                {ACTION_LABEL[action]}
+                {simple && action === "cancel" ? "Skip payment" : simple && action === "confirm" ? "Save as paid" : ACTION_LABEL[action]}
               </Button>
             </>
           ) : (
@@ -234,16 +235,70 @@ export default function PaymentDrawer({
                   </Button>
                 </Link>
               )}
-              <Link href={`/payments/print/?ids=${p.id}`} target="_blank">
-                <Button variant="outline">
-                  <Printer className="h-4 w-4" /> Print instruction
-                </Button>
-              </Link>
+              {!simple && (
+                <Link href={`/payments/print/?ids=${p.id}`} target="_blank">
+                  <Button variant="outline">
+                    <Printer className="h-4 w-4" /> Print instruction
+                  </Button>
+                </Link>
+              )}
             </>
           )
         }
       >
-        {!action && (
+        {!action && simple && (
+          <div className="space-y-5">
+            <div className="rounded-lg bg-slate-50 p-4">
+              <p className="text-xs text-slate-500">{isOpen(p) ? `Due ${fmtDate(p.dueDate)}` : p.paidDate ? `Paid on ${fmtDate(p.paidDate)}` : label.payStatus(p.status)}</p>
+              <p className="tabular mt-1 text-2xl font-semibold text-slate-900">{fmtMoney(p.paidAmount ?? payableAmount(p), p.currency)}</p>
+              <p className="mt-1 text-xs text-slate-500">
+                {label.method(p.paymentMethod)}
+                {p.invoiceNumber ? ` · Invoice #${p.invoiceNumber}` : ""}
+                {p.reference ? ` · Ref ${p.reference}` : ""}
+                {p.paidAmount !== undefined && Math.abs(p.paidAmount - p.expectedAmount) > 0.001 ? ` · expected ${fmtMoney(p.expectedAmount, p.currency)}` : ""}
+              </p>
+            </div>
+            {can("edit") && (
+              <div>
+                {isOpen(p) ? (
+                  <Button className="w-full" onClick={() => setAction("confirm")}>
+                    Mark as paid
+                  </Button>
+                ) : (
+                  p.status !== "cancelled" && (
+                    <Button variant="outline" className="w-full" onClick={() => setAction("reopen")}>
+                      Undo paid
+                    </Button>
+                  )
+                )}
+                <div className="mt-2 flex justify-center gap-4 text-xs">
+                  <button className="text-brand-700 hover:underline" onClick={() => setUploadFor("invoice")}>
+                    {p.invoiceDocId ? "Replace invoice" : "Attach invoice"}
+                  </button>
+                  {isOpen(p) && (
+                    <>
+                      <button className="text-brand-700 hover:underline" onClick={() => setAction("edit")}>
+                        Change amount or date
+                      </button>
+                      <button className="text-slate-500 hover:underline" onClick={() => setAction("cancel")}>
+                        Skip this payment
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+            {docs.length > 0 && (
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Attachments</p>
+                <DocumentList docs={docs} compact />
+              </div>
+            )}
+            {p.notes && <p className="whitespace-pre-wrap text-sm text-slate-600">{p.notes}</p>}
+          </div>
+        )}
+
+        {!action && !simple && (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-4 rounded-lg bg-slate-50 p-4 sm:grid-cols-3">
               <Stat label="Expected" value={fmtMoney(p.expectedAmount, p.currency)} />
@@ -375,12 +430,12 @@ export default function PaymentDrawer({
             <Field label="Payment date">
               <Input type="date" value={f("paidDate")} onChange={set("paidDate")} />
             </Field>
-            <Field label="Bank reference / transaction ID" className="col-span-2">
+            <Field label={simple ? "Reference (optional)" : "Bank reference / transaction ID"} className="col-span-2">
               <Input value={f("reference")} onChange={set("reference")} />
             </Field>
             <div className="col-span-2">
               <Button variant="outline" onClick={() => setUploadFor("payment_proof")}>
-                <Upload className="h-4 w-4" /> {p.proofDocId ? "Replace payment proof" : "Attach payment proof"}
+                <Upload className="h-4 w-4" /> {p.proofDocId ? "Replace receipt" : simple ? "Attach receipt (optional)" : "Attach payment proof"}
               </Button>
               {p.proofDocId && <span className="ml-2 text-xs text-emerald-700">Proof attached ✓</span>}
             </div>

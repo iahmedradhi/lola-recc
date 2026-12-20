@@ -61,6 +61,7 @@ export function buildAlerts(
   settings: Settings,
   expMap: Map<string, Expense>,
   isManager: boolean,
+  simple = false,
 ): Alert[] {
   const alerts: Alert[] = [];
   const today = todayISO();
@@ -72,10 +73,10 @@ export function buildAlerts(
     } else if (isOpen(p) && daysUntil(p.dueDate) <= 3) {
       alerts.push({ id: "due-" + p.id, tone: "orange", title: `Due soon: ${name}`, detail: `Due ${p.dueDate === today ? "today" : p.dueDate}`, href: `/payments/?focus=${p.id}` });
     }
-    if (isManager && p.status === "prepared") {
+    if (!simple && isManager && p.status === "prepared") {
       alerts.push({ id: "ap-" + p.id, tone: "blue", title: `Awaiting approval: ${name}`, detail: `Due ${p.dueDate}`, href: `/payments/?focus=${p.id}` });
     }
-    if (isOpen(p) && needsInvoice(p, e, 3) && p.status === "awaiting_invoice") {
+    if (!simple && isOpen(p) && needsInvoice(p, e, 3) && p.status === "awaiting_invoice") {
       alerts.push({ id: "inv-" + p.id, tone: "orange", title: `Invoice missing: ${name}`, detail: `Payment due ${p.dueDate}`, href: `/payments/?tab=invoices&focus=${p.id}` });
     }
   }

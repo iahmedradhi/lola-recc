@@ -29,16 +29,16 @@ import { addMonths, format, parseISO } from "date-fns";
 
 const NAV = [
   { href: "/dashboard/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/expenses/", label: "Expense Register", icon: ListChecks },
-  { href: "/payments/", label: "Payment Center", icon: Wallet },
-  { href: "/calendar/", label: "Payment Calendar", icon: CalendarDays },
+  { href: "/expenses/", label: "Recurring Expenses", icon: ListChecks },
+  { href: "/payments/", label: "Payments", icon: Wallet },
+  { href: "/calendar/", label: "Calendar", icon: CalendarDays },
   { href: "/vendors/", label: "Vendors", icon: Store },
-  { href: "/accounts/", label: "Payment Accounts", icon: CreditCard },
-  { href: "/entities/", label: "Entities", icon: Building2 },
+  { href: "/accounts/", label: "Payment Accounts", icon: CreditCard, advanced: true },
+  { href: "/entities/", label: "Entities", icon: Building2, advanced: true },
   { href: "/documents/", label: "Documents", icon: FileText },
-  { href: "/reports/", label: "Reports & Analytics", icon: BarChart3 },
-  { href: "/users/", label: "User Management", icon: Users, perm: "manageUsers" as const },
-  { href: "/activity/", label: "Activity Log", icon: History },
+  { href: "/reports/", label: "Reports", icon: BarChart3 },
+  { href: "/users/", label: "Users", icon: Users, perm: "manageUsers" as const },
+  { href: "/activity/", label: "Activity Log", icon: History, advanced: true },
   { href: "/settings/", label: "Settings", icon: SettingsIcon },
 ];
 
@@ -136,7 +136,7 @@ function Notifications() {
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
   useClickOutside(ref, () => setOpen(false));
-  const alerts = useMemo(() => buildAlerts(expenses, payments, settings, maps.expense, can("approve")), [expenses, payments, settings, maps.expense, can]);
+  const alerts = useMemo(() => buildAlerts(expenses, payments, settings, maps.expense, can("approve"), settings.simpleMode), [expenses, payments, settings, maps.expense, can]);
   const urgent = alerts.filter((a) => a.tone === "red").length;
   return (
     <div ref={ref} className="relative">
@@ -257,7 +257,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const { settings } = useData();
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => setMobileOpen(false), [pathname]);
-  const nav = NAV.filter((n) => !n.perm || can(n.perm));
+  const nav = NAV.filter((n) => (!n.perm || can(n.perm)) && !("advanced" in n && n.advanced && settings.simpleMode));
 
   const sidebar = (
     <div className="flex h-full flex-col bg-navy-900 text-slate-300">

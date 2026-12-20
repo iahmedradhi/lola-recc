@@ -14,7 +14,8 @@ import { expenseStats } from "@/lib/metrics";
 import { actualAmount, fmtDate, fmtDateTime, fmtMoney, fmtMonth, label, monthKey, monthlyEquivalent, todayISO } from "@/lib/utils";
 import type { Payment } from "@/lib/types";
 
-function Info({ label: l, value }: { label: string; value?: React.ReactNode }) {
+function Info({ label: l, value, hideEmpty }: { label: string; value?: React.ReactNode; hideEmpty?: boolean }) {
+  if (hideEmpty && (value === undefined || value === null || value === "" || value === "—")) return null;
   return (
     <div>
       <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{l}</dt>
@@ -94,6 +95,7 @@ function ViewInner() {
   const [upload, setUpload] = useState(false);
   const [adhoc, setAdhoc] = useState(false);
   const e = maps.expense.get(id);
+  const simple = settings.simpleMode;
 
   const myPayments = useMemo(() => payments.filter((p) => p.expenseId === id).sort((a, b) => b.dueDate.localeCompare(a.dueDate)), [payments, id]);
   const myDocs = useMemo(() => documents.filter((d) => d.expenseId === id), [documents, id]);
@@ -125,25 +127,29 @@ function ViewInner() {
   return (
     <div>
       <Link href="/expenses/" className="mb-3 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800">
-        <ArrowLeft className="h-3.5 w-3.5" /> Expense Register
+        <ArrowLeft className="h-3.5 w-3.5" /> {simple ? "Recurring Expenses" : "Expense Register"}
       </Link>
       <PageHeader
         title={e.name}
-        description={`${e.code} · ${v?.name ?? ""} · ${ent?.name ?? ""}`}
+        description={simple ? `${v?.name ?? ""} · ${ent?.name ?? ""}` : `${e.code} · ${v?.name ?? ""} · ${ent?.name ?? ""}`}
         actions={
           can("edit") && (
             <>
               <Button variant="outline" onClick={() => setUpload(true)}>
                 <Upload className="h-4 w-4" /> Upload document
               </Button>
-              <Button variant="outline" onClick={() => setAdhoc(true)}>
-                <Plus className="h-4 w-4" /> One-off payment
-              </Button>
-              <Link href={`/expenses/edit/?dup=${e.id}`}>
-                <Button variant="outline">
-                  <Copy className="h-4 w-4" /> Duplicate
-                </Button>
-              </Link>
+              {!simple && (
+                <>
+                  <Button variant="outline" onClick={() => setAdhoc(true)}>
+                    <Plus className="h-4 w-4" /> One-off payment
+                  </Button>
+                  <Link href={`/expenses/edit/?dup=${e.id}`}>
+                    <Button variant="outline">
+                      <Copy className="h-4 w-4" /> Duplicate
+                    </Button>
+                  </Link>
+                </>
+              )}
               <Link href={`/expenses/edit/?id=${e.id}`}>
                 <Button>
                   <Pencil className="h-4 w-4" /> Edit
@@ -155,9 +161,9 @@ function ViewInner() {
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <ExpenseStatusBadge e={e} />
-        <Badge tone="blue">{e.costType === "fixed" ? "Fixed" : "Variable"}</Badge>
+        {!simple && <Badge tone="blue">{e.costType === "fixed" ? "Fixed" : "Variable"}</Badge>}
         <Badge tone="grey">{label.frequency(e.paymentFrequency)}</Badge>
-        <Badge tone={e.automatic ? "blue" : "grey"}>{e.automatic ? "Automatic" : "Manual"}</Badge>
+        {!simple && <Badge tone={e.automatic ? "blue" : "grey"}>{e.automatic ? "Automatic" : "Manual"}</Badge>}
         {stats?.flagged && (
           <Badge tone="red">
             <AlertTriangle className="h-3 w-3" /> Spending above threshold
@@ -165,6 +171,15 @@ function ViewInner() {
         )}
       </div>
 
+      {simple ? (
+        <Card className="mb-4 grid grid-cols-2 gap-4 p-4 sm:grid-cols-5">
+          <Stat label="Amount each time" value={fmt(e.expectedAmount)} />
+          <Stat label="Per month" value={fmt(monthlyEquivalent(e))} />
+          <Stat label="Next payment" value={e.status === "active" ? fmtDate(e.nextPaymentDate) : "—"} />
+          <Stat label="Last paid" value={fmt(stats?.lastActual)} />
+          <Stat label="Total paid" value={fmt(stats?.totalPaid)} sub={`${stats?.paidCount ?? 0} payment(s)`} />
+        </Card>
+      ) : (
       <Card className="mb-4 grid grid-cols-2 gap-4 p-4 sm:grid-cols-4 lg:grid-cols-7">
         <Stat label="Expected / payment" value={fmt(e.expectedAmount)} />
         <Stat label="Monthly equivalent" value={fmt(monthlyEquivalent(e))} />
@@ -189,6 +204,7 @@ function ViewInner() {
           sub={stats?.lastActual !== undefined ? fmt(stats.lastActual - e.expectedAmount) : undefined}
         />
       </Card>
+      )}
 
       <Tabs
         className="mb-4"
@@ -202,7 +218,29 @@ function ViewInner() {
         ]}
       />
 
-      {tab === "overview" && (
+      {tab === "overview" && simple && (
+        <Card>
+          <CardHeader title="Details" />
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 p-5 md:grid-cols-4">
+            <Info label="Paid to" value={v && <Link className="text-brand-700 hover:underline" href={`/vendors/?id=${v.id}`}>{v.name}</Link>} />
+            <Info label="Entity" value={ent?.name} />
+            <Info label="Category" value={e.category} />
+            <Info label="Payment method" value={label.method(e.paymentMethod)} />
+            <Info label="How often" value={`${label.frequency(e.paymentFrequency)}${e.paymentFrequency === "custom" ? ` (${e.customIntervalDays} days)` : ""}`} />
+            <Info label="Amount type" value={e.costType === "fixed" ? "Same every time" : "Changes"} />
+            <Info label="Ends on" value={e.endDate ? fmtDate(e.endDate) : "Continues"} />
+            <Info hideEmpty label="Renewal" value={e.renewalDate ? fmtDate(e.renewalDate) : undefined} />
+            <Info hideEmpty label="Department" value={e.department} />
+            <Info hideEmpty label="Responsible" value={e.responsible} />
+            <Info hideEmpty label="Account / IBAN" value={e.bankAccountDetails} />
+            <div className="col-span-2 md:col-span-4">
+              <Info hideEmpty label="Notes" value={e.description} />
+            </div>
+          </dl>
+        </Card>
+      )}
+
+      {tab === "overview" && !simple && (
         <div className="grid gap-4 lg:grid-cols-3">
           <Card className="lg:col-span-2">
             <CardHeader title="Details" />
@@ -258,13 +296,13 @@ function ViewInner() {
               <thead>
                 <tr>
                   <Th>Due date</Th>
-                  <Th className="text-right">Expected</Th>
-                  <Th>Invoice</Th>
-                  <Th className="text-right">Invoice amt</Th>
+                  <Th className="text-right">{simple ? "Amount" : "Expected"}</Th>
+                  {!simple && <Th>Invoice</Th>}
+                  {!simple && <Th className="text-right">Invoice amt</Th>}
                   <Th className="text-right">Paid</Th>
                   <Th>Paid on</Th>
-                  <Th className="text-right">Variance</Th>
-                  <Th>Reference</Th>
+                  {!simple && <Th className="text-right">Variance</Th>}
+                  {!simple && <Th>Reference</Th>}
                   <Th>Status</Th>
                 </tr>
               </thead>
@@ -279,14 +317,14 @@ function ViewInner() {
                         {p.adHoc && <span className="ml-1 text-[10px] text-slate-400">one-off</span>}
                       </Td>
                       <Td className="tabular text-right">{fmt(p.expectedAmount)}</Td>
-                      <Td className="text-xs">{p.invoiceNumber || (p.invoiceDocId ? "attached" : "—")}</Td>
-                      <Td className="tabular text-right">{fmt(p.invoiceAmount)}</Td>
+                      {!simple && <Td className="text-xs">{p.invoiceNumber || (p.invoiceDocId ? "attached" : "—")}</Td>}
+                      {!simple && <Td className="tabular text-right">{fmt(p.invoiceAmount)}</Td>}
                       <Td className="tabular text-right font-medium">{fmt(p.paidAmount)}</Td>
                       <Td className="whitespace-nowrap text-xs">{fmtDate(p.paidDate)}</Td>
-                      <Td className={`tabular text-right text-xs ${varPct && Math.abs(varPct) > (e.varianceThresholdPct ?? settings.varianceThresholdPct) ? "font-semibold text-red-600" : "text-slate-500"}`}>
+                      {!simple && <Td className={`tabular text-right text-xs ${varPct && Math.abs(varPct) > (e.varianceThresholdPct ?? settings.varianceThresholdPct) ? "font-semibold text-red-600" : "text-slate-500"}`}>
                         {varPct !== undefined ? `${varPct > 0 ? "+" : ""}${varPct.toFixed(1)}%` : "—"}
-                      </Td>
-                      <Td className="text-xs">{p.reference || p.chequeNumber || "—"}</Td>
+                      </Td>}
+                      {!simple && <Td className="text-xs">{p.reference || p.chequeNumber || "—"}</Td>}
                       <Td>
                         <PaymentStatusBadge p={p} />
                       </Td>

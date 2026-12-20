@@ -3,15 +3,17 @@ import React, { useState } from "react";
 import { Paperclip, Link2, Download, ExternalLink, Trash2, FileText } from "lucide-react";
 import { Badge, Button, Field, Input, Modal, Select, Textarea } from "./ui";
 import { useFeedback } from "./feedback";
-import { useAuth, useData } from "@/lib/store";
+import { useAuth, useData, useSimple } from "@/lib/store";
 import { DOC_TYPES, CURRENCIES } from "@/lib/constants";
 import { MAX_FILE_BYTES, deleteDocument, downloadDocument, openDocument, saveLink, uploadFile, type UploadMeta } from "@/lib/files";
 import { createRecord, updateRecord } from "@/lib/actions";
-import { fmtDate, label, toneForPayment, toneForExpense, isOverdue, cn } from "@/lib/utils";
+import { fmtDate, label, toneForPayment, toneForExpense, isOverdue, cn, simpleStatus } from "@/lib/utils";
 import type { DocRecord, DocType, Expense, Payment, Vendor } from "@/lib/types";
 
 /* Status badges ----------------------------------------------------- */
 export function PaymentStatusBadge({ p }: { p: Payment }) {
+  const simple = useSimple();
+  if (simple) return <Badge tone={toneForPayment(p, true)}>{simpleStatus(p)}</Badge>;
   return <Badge tone={toneForPayment(p)}>{isOverdue(p) ? `Overdue · ${label.payStatus(p.status)}` : label.payStatus(p.status)}</Badge>;
 }
 export function ExpenseStatusBadge({ e }: { e: Pick<Expense, "status" | "archived"> }) {
@@ -220,6 +222,8 @@ export function VendorFormModal({
   const { settings } = useData();
   const { run } = useFeedback();
   const [v, setV] = useState<Omit<Vendor, "id">>(emptyVendor);
+  const [showBank, setShowBank] = useState(false);
+  const bankVisible = !settings.simpleMode || showBank || !!(v.iban || v.bankName || v.accountNumber);
   const [busy, setBusy] = useState(false);
   React.useEffect(() => {
     if (open) setV(vendor ? { ...vendor } : { ...emptyVendor });
@@ -274,6 +278,8 @@ export function VendorFormModal({
         <Field label="Phone">
           <Input value={v.phone || ""} onChange={(e) => set("phone", e.target.value)} />
         </Field>
+        {!settings.simpleMode && (
+        <>
         <Field label="Country">
           <Input value={v.country || ""} onChange={(e) => set("country", e.target.value)} />
         </Field>
@@ -283,6 +289,15 @@ export function VendorFormModal({
         <Field label="VAT / Tax number">
           <Input value={v.vatNumber || ""} onChange={(e) => set("vatNumber", e.target.value)} />
         </Field>
+        </>
+        )}
+        {!bankVisible && (
+          <button className="text-left text-xs font-medium text-brand-700 hover:underline sm:col-span-3" onClick={() => setShowBank(true)}>
+            + Add bank details (optional)
+          </button>
+        )}
+        {bankVisible && (
+        <>
         <div className="sm:col-span-3 mt-2 border-t border-slate-100 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Bank details for transfers</div>
         <Field label="Beneficiary name">
           <Input value={v.beneficiaryName || ""} onChange={(e) => set("beneficiaryName", e.target.value)} />
@@ -302,6 +317,8 @@ export function VendorFormModal({
         <Field label="Bank address" className="sm:col-span-3">
           <Input value={v.bankAddress || ""} onChange={(e) => set("bankAddress", e.target.value)} />
         </Field>
+        </>
+        )}
         <Field label="Notes" className="sm:col-span-3">
           <Textarea value={v.notes || ""} onChange={(e) => set("notes", e.target.value)} rows={2} />
         </Field>
