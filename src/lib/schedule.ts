@@ -1,5 +1,5 @@
 "use client";
-import { doc, runTransaction, updateDoc } from "firebase/firestore";
+import { deleteDoc, doc, runTransaction, updateDoc } from "firebase/firestore";
 import { addMonths, format } from "date-fns";
 import { fb } from "./firebase";
 import { logActivity } from "./actions";
@@ -37,6 +37,24 @@ export function plannedDueDates(e: Expense, horizonISO: string, maxCount = 24) {
 export async function generateSchedule(expenses: Expense[], payments: Payment[], settings: Settings) {
   const db = fb().db;
   const horizon = format(addMonths(new Date(), settings.scheduleMonthsAhead || 3), "yyyy-MM-dd");
+  // Clean up untouched payments left behind when an expense's next payment date was moved later.
+  let removed = 0;
+  for (const e of expenses) {
+    if (e.status !== "active" || e.archived || !e.nextPaymentDate) continue;
+    const orphans = payments.filter(
+      (p) => p.expenseId === e.id && !p.adHoc && p.dueDate < e.nextPaymentDate && (p.status === "scheduled" || p.status === "awaiting_invoice" || p.status === "pending") && !p.invoiceNumber && !p.invoiceDocId && !p.preparedAt && p.invoiceAmount === undefined,
+    );
+    for (const p of orphans) {
+      try {
+        await deleteDoc(doc(db, "payments", p.id));
+      } catch {
+        await updateDoc(doc(db, "payments", p.id), { status: "cancelled", notes: "Superseded by schedule change on the expense", updatedAt: nowISO() }).catch(() => undefined);
+      }
+      removed++;
+    }
+  }
+  if (removed) await logActivity("cleaned", "payments", undefined, `Removed ${removed} payment(s) that no longer match their expense's schedule`);
+
   const existing = new Set(payments.map((p) => p.id));
   let created = 0;
   for (const e of expenses) {
@@ -119,8 +137,14 @@ export async function applyExpenseChange(before: Expense, after: Expense, paymen
   const planned = new Set(stillActive ? plannedDueDates(after, format(addMonths(new Date(), 36), "yyyy-MM-dd"), 400) : []);
   let changed = 0;
   for (const p of mine) {
-    if (scheduleChanged && !planned.has(p.dueDate) && p.dueDate >= (stillActive ? after.nextPaymentDate : today)) {
-      await updateDoc(doc(db, "payments", p.id), { status: "cancelled", notes: "Superseded by schedule change on the expense", updatedAt: nowISO() });
+    const from = stillActive ? (before.nextPaymentDate < after.nextPaymentDate ? before.nextPaymentDate : after.nextPaymentDate) : today;
+    if (scheduleChanged && !planned.has(p.dueDate) && p.dueDate >= from) {
+      // Remove obligations generated from the old schedule. Delete if allowed, otherwise cancel.
+      try {
+        await deleteDoc(doc(db, "payments", p.id));
+      } catch {
+        await updateDoc(doc(db, "payments", p.id), { status: "cancelled", notes: "Superseded by schedule change on the expense", updatedAt: nowISO() });
+      }
       changed++;
     } else if (
       p.expectedAmount !== after.expectedAmount ||

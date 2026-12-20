@@ -8,7 +8,7 @@ import { VendorFormModal } from "@/components/shared";
 import { useFeedback } from "@/components/feedback";
 import { CURRENCIES, EXPENSE_STATUSES, FREQUENCIES, PAYMENT_METHODS, VAT_TREATMENTS } from "@/lib/constants";
 import { createRecord, nextExpenseCode, updateRecord } from "@/lib/actions";
-import { fmtMoney, monthlyEquivalent, todayISO } from "@/lib/utils";
+import { fmtMoney, monthlyEquivalent } from "@/lib/utils";
 import { applyExpenseChange } from "@/lib/schedule";
 import type { Expense } from "@/lib/types";
 
@@ -21,8 +21,8 @@ const blank = (entityId = "", currency = "BHD"): Draft => ({
   category: "",
   billingFrequency: "monthly",
   paymentFrequency: "monthly",
-  startDate: todayISO(),
-  nextPaymentDate: todayISO(),
+  startDate: "",
+  nextPaymentDate: "",
   autoRenewal: true,
   costType: "fixed",
   expectedAmount: 0,
@@ -94,6 +94,7 @@ function EditInner() {
     if (!d.category) errs.push("Category is required");
     if (!(d.expectedAmount > 0)) errs.push("Expected amount must be greater than zero");
     if (!d.nextPaymentDate) errs.push("Next payment date is required");
+    if (!d.startDate && d.nextPaymentDate) d.startDate = d.nextPaymentDate;
     if (d.paymentFrequency === "custom" && !(d.customIntervalDays! > 0)) errs.push("Custom frequency needs the number of days");
     if (d.minAmount !== undefined && d.maxAmount !== undefined && d.minAmount > d.maxAmount) errs.push("Minimum amount is above maximum amount");
     if (d.endDate && d.endDate < d.startDate) errs.push("End date is before start date");
