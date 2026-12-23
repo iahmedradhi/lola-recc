@@ -94,7 +94,7 @@ function EditInner() {
     if (!d.category) errs.push("Category is required");
     if (d.costType === "fixed" && !(d.expectedAmount > 0)) errs.push("Amount is required for expenses that are the same every time");
     if (!(d.expectedAmount >= 0)) errs.push("Amount can't be negative");
-    if (!d.nextPaymentDate) errs.push("Next payment date is required");
+    if (!d.nextPaymentDate) errs.push(settings.simpleMode ? "Next due date is required" : "Next payment date is required");
     if (!d.startDate && d.nextPaymentDate) d.startDate = d.nextPaymentDate;
     if (d.paymentFrequency === "custom" && !(d.customIntervalDays! > 0)) errs.push("Custom frequency needs the number of days");
     if (d.minAmount !== undefined && d.maxAmount !== undefined && d.minAmount > d.maxAmount) errs.push("Minimum amount is above maximum amount");
@@ -125,7 +125,7 @@ function EditInner() {
     <div className="pb-20">
       <PageHeader
         title={id ? `Edit ${d.code}` : dup ? "Duplicate expense" : "New recurring expense"}
-        description={id ? d.name : settings.simpleMode ? "Enter it once. Upcoming payments are created automatically from the next payment date." : "Every field marked * is required. Schedules are generated from the next payment date and payment frequency."}
+        description={id ? d.name : settings.simpleMode ? "Enter it once. Upcoming payments are created automatically from the next due date." : "Every field marked * is required. Schedules are generated from the next payment date and payment frequency."}
         actions={
           <>
             <Button variant="outline" onClick={() => router.back()}>
@@ -209,7 +209,7 @@ function EditInner() {
             ) : (
               <div className="hidden sm:block" />
             )}
-            <Field label="Next payment date" required>
+            <Field label="Next due date" required hint="Each bill then has its own bill, due and payment dates">
               <Input type="date" value={d.nextPaymentDate} onChange={(e) => setD((x) => (x ? { ...x, nextPaymentDate: e.target.value, startDate: id ? x.startDate : e.target.value } : x))} />
             </Field>
             <Field label="Ends on" hint="Leave empty if it continues">

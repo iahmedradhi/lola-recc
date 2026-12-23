@@ -10,7 +10,7 @@ import { useAuth, useData } from "@/lib/store";
 import { getActor, updateRecord } from "@/lib/actions";
 import { syncNextPaymentDate } from "@/lib/schedule";
 import { PAYMENT_METHODS } from "@/lib/constants";
-import { cn, fmtDate, fmtDateTime, fmtMoney, isOpen, label, nowISO, payableAmount, todayISO, fmtPayable } from "@/lib/utils";
+import { cn, fmtDate, fmtDateTime, fmtMoney, isOpen, label, nowISO, payableAmount, todayISO, fmtPayable, dueDateChange } from "@/lib/utils";
 import type { Payment, PaymentStatus } from "@/lib/types";
 
 export type PaymentAction = "invoice" | "prepare" | "approve" | "send" | "confirm" | "reconcile" | "cancel" | "edit" | "reopen" | null;
@@ -113,13 +113,13 @@ export default function PaymentDrawer({
     if (!p) return;
     setForm({
       invoiceNumber: p.invoiceNumber || "",
-      invoiceDate: p.invoiceDate || todayISO(),
+      invoiceDate: p.invoiceDate || (action === "invoice" ? todayISO() : ""),
       invoiceAmount: String(p.invoiceAmount ?? p.expectedAmount ?? ""),
       paymentAccountId: p.paymentAccountId || "",
       amountToPay: payableAmount(p) ? String(payableAmount(p)) : "",
       chequeNumber: p.chequeNumber || "",
       paidAmount: payableAmount(p) ? String(payableAmount(p)) : "",
-      paidDate: todayISO(),
+      paidDate: (action !== "confirm" && p.paidDate) || todayISO(),
       reference: p.reference || "",
       dueDate: p.dueDate,
       expectedAmount: String(p.expectedAmount),
@@ -138,6 +138,8 @@ export default function PaymentDrawer({
   const set = (k: string) => (ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm((x) => ({ ...x, [k]: ev.target.value }));
   const num = (k: string) => (form[k] === "" || form[k] === undefined ? undefined : Number(form[k]));
   const title = e?.name ?? "Payment";
+  const isPaid = p.status === "paid" || p.status === "reconciled";
+  const billAndDueDates = () => ({ invoiceDate: (f("invoiceDate") || (p.invoiceDate ? deleteField() : undefined)) as string | undefined, ...dueDateChange(p, f("dueDate")) });
 
   const save = async (data: Partial<Payment>, summary: string, done: string, after?: () => Promise<void>) => {
     setBusy(true);
@@ -175,7 +177,7 @@ export default function PaymentDrawer({
         return save({ status: "awaiting_confirmation", chequeNumber: f("chequeNumber") || undefined }, p.paymentMethod === "cheque" ? `cheque ${f("chequeNumber")} issued` : "sent to bank", "Marked as awaiting confirmation");
       case "confirm":
         return save(
-          { status: "paid", paidAmount: num("paidAmount"), paidDate: f("paidDate"), reference: f("reference") || undefined, confirmedBy: actor, confirmedAt: nowISO() },
+          { ...billAndDueDates(), status: "paid", paidAmount: num("paidAmount"), paidDate: f("paidDate"), reference: f("reference") || undefined, confirmedBy: actor, confirmedAt: nowISO() },
           `paid ${fmtMoney(num("paidAmount"), p.currency)} on ${f("paidDate")}${f("reference") ? ` (ref ${f("reference")})` : ""}`,
           "Payment confirmed",
           async () => {
@@ -184,7 +186,7 @@ export default function PaymentDrawer({
         );
       case "reopen":
         return save({ status: "pending", paidAmount: deleteField(), paidDate: deleteField(), confirmedAt: deleteField(), confirmedBy: deleteField() } as unknown as Partial<Payment>, "marked unpaid again", "Payment reopened", async () => {
-          if (e) await syncNextPaymentDate(e, payments);
+          if (e) await syncNextPaymentDate(e, payments.map((x) => (x.id === p.id ? { ...x, status: "pending" as const } : x)));
         });
       case "reconcile":
         return save({ status: "reconciled" }, "reconciled with bank statement", "Marked reconciled");
@@ -193,8 +195,14 @@ export default function PaymentDrawer({
           if (e) await syncNextPaymentDate(e, payments, p.id);
         });
       case "edit":
+        if (isPaid)
+          return save(
+            { ...billAndDueDates(), paidDate: f("paidDate"), notes: f("notes") || undefined },
+            `edited dates (bill ${f("invoiceDate") || "none"}, due ${f("dueDate")}, paid ${f("paidDate")})`,
+            "Dates updated",
+          );
         return save(
-          { dueDate: f("dueDate"), period: f("dueDate").slice(0, 7), expectedAmount: num("expectedAmount") ?? p.expectedAmount, notes: f("notes") || undefined },
+          { ...billAndDueDates(), expectedAmount: num("expectedAmount") ?? p.expectedAmount, notes: f("notes") || undefined },
           `edited due date/amount (${f("dueDate")}, ${f("expectedAmount")})`,
           "Payment updated",
         );
@@ -202,6 +210,16 @@ export default function PaymentDrawer({
   };
 
   const simple = settings.simpleMode;
+  const billAndDueFields = (
+    <>
+      <Field label={simple ? "Bill date (optional)" : "Invoice date"}>
+        <Input type="date" value={f("invoiceDate")} onChange={set("invoiceDate")} />
+      </Field>
+      <Field label="Due date" hint={f("invoiceDate") && f("dueDate") && f("dueDate") < f("invoiceDate") ? "This is before the bill date" : undefined}>
+        <Input type="date" value={f("dueDate")} onChange={set("dueDate")} />
+      </Field>
+    </>
+  );
   const actions = can("edit") ? availableActions(p, can("approve"), settings.simpleMode) : [];
   const account = p.paymentAccountId ? maps.account.get(p.paymentAccountId) : undefined;
 
@@ -222,8 +240,8 @@ export default function PaymentDrawer({
               <Button variant="outline" onClick={() => setAction(null)}>
                 Back
               </Button>
-              <Button onClick={submit} loading={busy} disabled={action === "confirm" && !(Number(form.paidAmount) > 0)} variant={action === "cancel" ? "danger" : "primary"}>
-                {simple && action === "cancel" ? "Cancel payment" : simple && action === "confirm" ? "Save as paid" : ACTION_LABEL[action]}
+              <Button onClick={submit} loading={busy} disabled={(action === "confirm" && !(Number(form.paidAmount) > 0)) || ((action === "confirm" || action === "edit") && (!f("dueDate") || !f("paidDate")))} variant={action === "cancel" ? "danger" : "primary"}>
+                {simple && action === "cancel" ? "Cancel payment" : simple && action === "confirm" ? "Save as paid" : simple && action === "edit" ? "Save changes" : ACTION_LABEL[action]}
               </Button>
             </>
           ) : (
@@ -249,7 +267,7 @@ export default function PaymentDrawer({
         {!action && simple && (
           <div className="space-y-5">
             <div className="rounded-lg bg-slate-50 p-4">
-              <p className="text-xs text-slate-500">{isOpen(p) ? `Due ${fmtDate(p.dueDate)}` : p.paidDate ? `Paid on ${fmtDate(p.paidDate)}` : label.payStatus(p.status)}</p>
+              <p className="text-xs text-slate-500">{isOpen(p) ? "To pay" : label.payStatus(p.status)}</p>
               <p className="tabular mt-1 text-2xl font-semibold text-slate-900">{fmtPayable(p)}</p>
               <p className="mt-1 text-xs text-slate-500">
                 {label.method(p.paymentMethod)}
@@ -257,6 +275,18 @@ export default function PaymentDrawer({
                 {p.reference ? ` · Ref ${p.reference}` : ""}
                 {p.paidAmount !== undefined && Math.abs(p.paidAmount - p.expectedAmount) > 0.001 ? ` · expected ${fmtMoney(p.expectedAmount, p.currency)}` : ""}
               </p>
+              <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-slate-200 pt-3 text-sm">
+                {[
+                  ["Bill date", fmtDate(p.invoiceDate)],
+                  ["Due date", fmtDate(p.dueDate)],
+                  ["Payment date", isPaid ? fmtDate(p.paidDate) : isOpen(p) ? "Not paid yet" : "—"],
+                ].map(([k, val]) => (
+                  <div key={k}>
+                    <dt className="text-xs text-slate-500">{k}</dt>
+                    <dd className="mt-0.5 font-medium text-slate-800">{val}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
             {can("edit") && (
               <div>
@@ -273,10 +303,15 @@ export default function PaymentDrawer({
                   <button className="text-brand-700 hover:underline" onClick={() => setUploadFor("invoice")}>
                     {p.invoiceDocId ? "Replace invoice" : "Attach invoice"}
                   </button>
+                  {isPaid && (
+                    <button className="text-brand-700 hover:underline" onClick={() => setAction("edit")}>
+                      Change dates
+                    </button>
+                  )}
                   {isOpen(p) && (
                     <>
                       <button className="text-brand-700 hover:underline" onClick={() => setAction("edit")}>
-                        Change amount or date
+                        Change amount or dates
                       </button>
                       <button className="text-red-600 hover:underline" onClick={() => setAction("cancel")}>
                         Cancel payment
@@ -428,6 +463,7 @@ export default function PaymentDrawer({
             <Field label="Payment date">
               <Input type="date" value={f("paidDate")} onChange={set("paidDate")} />
             </Field>
+            {billAndDueFields}
             <Field label={simple ? "Reference (optional)" : "Bank reference / transaction ID"} className="col-span-2">
               <Input value={f("reference")} onChange={set("reference")} />
             </Field>
@@ -452,12 +488,16 @@ export default function PaymentDrawer({
 
         {action === "edit" && (
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Due date">
-              <Input type="date" value={f("dueDate")} onChange={set("dueDate")} />
-            </Field>
-            <Field label={`Expected amount (${p.currency})`}>
-              <Input type="number" step="0.001" value={f("expectedAmount")} onChange={set("expectedAmount")} />
-            </Field>
+            {billAndDueFields}
+            {isPaid ? (
+              <Field label="Payment date">
+                <Input type="date" value={f("paidDate")} onChange={set("paidDate")} />
+              </Field>
+            ) : (
+              <Field label={simple ? `Amount (${p.currency})` : `Expected amount (${p.currency})`}>
+                <Input type="number" step="0.001" value={f("expectedAmount")} onChange={set("expectedAmount")} />
+              </Field>
+            )}
             <Field label="Notes" className="col-span-2">
               <Textarea value={f("notes")} onChange={set("notes")} rows={3} />
             </Field>

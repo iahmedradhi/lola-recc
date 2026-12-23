@@ -11,7 +11,7 @@ import { EXPENSE_STATUSES, FREQUENCIES, PAYMENT_METHODS } from "@/lib/constants"
 import { exportExcel, readExcel, type Row } from "@/lib/excel";
 import { createRecord, nextExpenseCode, updateRecord } from "@/lib/actions";
 import { expenseStats } from "@/lib/metrics";
-import { cn, fmtDate, fmtMoney, label, monthlyEquivalent, toBase, todayISO } from "@/lib/utils";
+import { cn, fmtDate, fmtMoney, label, monthlyEquivalent, nextDueDate, toBase, todayISO } from "@/lib/utils";
 import type { Expense, Frequency, PaymentMethod } from "@/lib/types";
 
 type SortKey = "code" | "name" | "vendor" | "entity" | "category" | "monthly" | "next" | "status";
@@ -359,13 +359,13 @@ function ExpensesInner() {
         case "monthly":
           return toBase(monthlyEquivalent(e), e.currency, settings);
         case "next":
-          return e.nextPaymentDate || "9999";
+          return nextDueDate(e, payments) || "9999";
         case "status":
           return e.status;
       }
     };
     return [...list].sort((a, b) => (val(a) > val(b) ? sort.dir : val(a) < val(b) ? -sort.dir : 0));
-  }, [scoped.expenses, q, category, status, type, method, showArchived, sort, maps, settings]);
+  }, [scoped.expenses, q, category, status, type, method, showArchived, sort, maps, settings, payments]);
 
   const totalMonthly = rows.filter((e) => e.status === "active").reduce((a, e) => a + toBase(monthlyEquivalent(e), e.currency, settings), 0);
 
@@ -514,7 +514,7 @@ function ExpensesInner() {
                   <Td className="text-xs">{label.frequency(e.paymentFrequency)}</Td>
                   <Td className="tabular whitespace-nowrap text-right">{e.expectedAmount ? fmtMoney(e.expectedAmount, e.currency) : "Varies"}</Td>
                   {!simple && <Td className="tabular whitespace-nowrap text-right text-slate-600">{fmtMoney(toBase(monthlyEquivalent(e), e.currency, settings), settings.baseCurrency)}</Td>}
-                  <Td className="whitespace-nowrap text-xs">{e.status === "active" ? fmtDate(e.nextPaymentDate) : "—"}</Td>
+                  <Td className="whitespace-nowrap text-xs">{e.status === "active" ? fmtDate(nextDueDate(e, payments)) : "—"}</Td>
                   {!simple && <Td className="whitespace-nowrap text-xs">{label.method(e.paymentMethod)}</Td>}
                   <Td>
                     <ExpenseStatusBadge e={e} />

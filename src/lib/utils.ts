@@ -181,4 +181,15 @@ export function basePath() {
   return process.env.NEXT_PUBLIC_BASE_PATH || "";
 }
 
+/** The schedule date a payment stands for, even after its own due date was changed. */
+export const slotDate = (p: Payment) => p.scheduledFor ?? p.dueDate;
+/** Fields to save when a payment's due date changes, keeping its place in the recurring schedule. */
+export const dueDateChange = (p: Payment, dueDate: string): Partial<Payment> =>
+  dueDate === p.dueDate ? {} : { dueDate, period: monthKey(dueDate), ...(p.adHoc ? {} : { scheduledFor: slotDate(p) }) };
+/** When the next open payment of an expense is due; falls back to its schedule. */
+export function nextDueDate(e: Expense, payments: Payment[]) {
+  const open = payments.filter((p) => p.expenseId === e.id && isOpen(p)).map((p) => p.dueDate).sort();
+  return open[0] ?? e.nextPaymentDate;
+}
+
 export const paidMonthOf = (p: Payment) => monthKey(p.paidDate || p.dueDate);

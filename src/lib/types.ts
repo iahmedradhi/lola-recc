@@ -124,6 +124,8 @@ export interface Payment {
   vendorId: string;
   period: string; // YYYY-MM of due date
   dueDate: string;
+  /** Date the recurring schedule planned this payment for. Set once its due date is changed by hand. */
+  scheduledFor?: string;
   expectedAmount: number;
   currency: string;
   paymentMethod: PaymentMethod;

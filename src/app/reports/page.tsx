@@ -75,6 +75,7 @@ function ReportsInner() {
           .map((p) => {
             const e = maps.expense.get(p.expenseId);
             return {
+              ...(simple ? { "Bill date": p.invoiceDate, "Due date": p.dueDate } : {}),
               "Paid date": p.paidDate,
               Expense: e?.name,
               Vendor: maps.vendor.get(p.vendorId)?.name,

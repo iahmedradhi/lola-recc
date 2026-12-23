@@ -11,7 +11,7 @@ import { SimpleBar, ChartCard } from "@/components/charts";
 import { useFeedback } from "@/components/feedback";
 import { createRecord } from "@/lib/actions";
 import { expenseStats } from "@/lib/metrics";
-import { actualAmount, fmtDate, fmtDateTime, fmtMoney, fmtMonth, label, monthKey, monthlyEquivalent, todayISO } from "@/lib/utils";
+import { actualAmount, fmtDate, fmtDateTime, fmtMoney, fmtMonth, label, monthKey, monthlyEquivalent, nextDueDate, todayISO } from "@/lib/utils";
 import type { Payment } from "@/lib/types";
 
 function Info({ label: l, value, hideEmpty }: { label: string; value?: React.ReactNode; hideEmpty?: boolean }) {
@@ -29,6 +29,7 @@ function AdHocModal({ open, onClose, expenseId }: { open: boolean; onClose: () =
   const { run } = useFeedback();
   const e = maps.expense.get(expenseId)!;
   const [due, setDue] = useState(todayISO());
+  const [bill, setBill] = useState("");
   const [amount, setAmount] = useState(String(e?.expectedAmount ?? ""));
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,6 +42,7 @@ function AdHocModal({ open, onClose, expenseId }: { open: boolean; onClose: () =
       vendorId: e.vendorId,
       period: monthKey(due),
       dueDate: due,
+      invoiceDate: bill || undefined,
       expectedAmount: Number(amount),
       currency: e.currency,
       paymentMethod: e.paymentMethod,
@@ -65,17 +67,20 @@ function AdHocModal({ open, onClose, expenseId }: { open: boolean; onClose: () =
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={save} loading={busy} disabled={!Number(amount)}>
+          <Button onClick={save} loading={busy} disabled={!Number(amount) || !due}>
             Add payment
           </Button>
         </>
       }
     >
       <div className="grid grid-cols-2 gap-3">
+        <Field label="Bill date (optional)">
+          <Input type="date" value={bill} onChange={(x) => setBill(x.target.value)} />
+        </Field>
         <Field label="Due date">
           <Input type="date" value={due} onChange={(x) => setDue(x.target.value)} />
         </Field>
-        <Field label={`Amount (${e.currency})`}>
+        <Field label={`Amount (${e.currency})`} className="col-span-2">
           <Input type="number" step="0.001" value={amount} onChange={(x) => setAmount(x.target.value)} />
         </Field>
         <Field label="Notes" className="col-span-2">
@@ -175,7 +180,7 @@ function ViewInner() {
         <Card className="mb-4 grid grid-cols-2 gap-4 p-4 sm:grid-cols-5">
           <Stat label="Amount each time" value={e.expectedAmount ? fmt(e.expectedAmount) : "Varies"} sub={!e.expectedAmount && stats?.average !== undefined ? `average ${fmt(stats.average)}` : undefined} />
           <Stat label="Per month" value={e.expectedAmount ? fmt(monthlyEquivalent(e)) : "Varies"} />
-          <Stat label="Next payment" value={e.status === "active" ? fmtDate(e.nextPaymentDate) : "—"} />
+          <Stat label="Next payment" value={e.status === "active" ? fmtDate(nextDueDate(e, payments)) : "—"} />
           <Stat label="Last paid" value={fmt(stats?.lastActual)} />
           <Stat label="Total paid" value={fmt(stats?.totalPaid)} sub={`${stats?.paidCount ?? 0} payment(s)`} />
         </Card>
@@ -295,12 +300,13 @@ function ViewInner() {
             <Table>
               <thead>
                 <tr>
+                  {simple && <Th>Bill date</Th>}
                   <Th>Due date</Th>
                   <Th className="text-right">{simple ? "Amount" : "Expected"}</Th>
                   {!simple && <Th>Invoice</Th>}
                   {!simple && <Th className="text-right">Invoice amt</Th>}
                   <Th className="text-right">Paid</Th>
-                  <Th>Paid on</Th>
+                  <Th>{simple ? "Payment date" : "Paid on"}</Th>
                   {!simple && <Th className="text-right">Variance</Th>}
                   {!simple && <Th>Reference</Th>}
                   <Th>Status</Th>
@@ -312,6 +318,7 @@ function ViewInner() {
                   const varPct = act !== undefined && p.expectedAmount ? ((act - p.expectedAmount) / p.expectedAmount) * 100 : undefined;
                   return (
                     <tr key={p.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setDrawer(p.id)}>
+                      {simple && <Td className="whitespace-nowrap">{fmtDate(p.invoiceDate)}</Td>}
                       <Td className="whitespace-nowrap">
                         {fmtDate(p.dueDate)}
                         {p.adHoc && <span className="ml-1 text-[10px] text-slate-400">one-off</span>}

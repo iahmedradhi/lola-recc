@@ -150,6 +150,7 @@ function PaymentsInner() {
             "Invoice no.": p.invoiceNumber,
             "Invoice amount": p.invoiceAmount,
             "Amount to pay": payableAmount(p),
+            "Bill date": p.invoiceDate,
             "Due date": p.dueDate,
             Method: label.method(p.paymentMethod),
             Responsible: e?.responsible,
@@ -271,9 +272,10 @@ function PaymentsInner() {
                 {showMethod && <Th>Method</Th>}
                 <Th>Entity</Th>
                 <Th className="text-right">Amount</Th>
-                <Th>Due</Th>
+                {simple && <Th>Bill date</Th>}
+                <Th>{simple ? "Due date" : "Due"}</Th>
                 {!simple && <Th>Invoice</Th>}
-                {tab === "completed" && <Th>Paid on</Th>}
+                {tab === "completed" && <Th>{simple ? "Payment date" : "Paid on"}</Th>}
                 {!simple && <Th>Responsible</Th>}
                 <Th>Status</Th>
                 <Th />
@@ -305,6 +307,7 @@ function PaymentsInner() {
                     {showMethod && <Td className="whitespace-nowrap text-xs">{label.method(p.paymentMethod)}</Td>}
                     <Td>{maps.entity.get(p.entityId)?.shortCode}</Td>
                     <Td className="tabular whitespace-nowrap text-right font-medium">{fmtPayable(p)}</Td>
+                    {simple && <Td className="whitespace-nowrap text-xs">{fmtDate(p.invoiceDate)}</Td>}
                     <Td className="whitespace-nowrap text-xs">
                       {fmtDate(p.dueDate)}
                       {isOpen(p) && <span className={cn("block text-[11px]", d < 0 ? "text-red-600" : d <= 3 ? "text-amber-600" : "text-slate-400")}>{d < 0 ? `${-d}d overdue` : d === 0 ? "today" : `in ${d}d`}</span>}

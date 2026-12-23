@@ -4,7 +4,7 @@ import { addMonths, format } from "date-fns";
 import { fb } from "./firebase";
 import { logActivity } from "./actions";
 import { PAYMENT_METHODS } from "./constants";
-import { addInterval, isOpen, monthKey, nowISO } from "./utils";
+import { addInterval, isOpen, monthKey, nowISO, slotDate } from "./utils";
 import type { Expense, Payment, PaymentStatus, Settings } from "./types";
 
 export const paymentIdFor = (expenseId: string, dueDate: string) => `${expenseId}_${dueDate}`;
@@ -42,7 +42,7 @@ export async function generateSchedule(expenses: Expense[], payments: Payment[],
   for (const e of expenses) {
     if (e.status !== "active" || e.archived || !e.nextPaymentDate) continue;
     const orphans = payments.filter(
-      (p) => p.expenseId === e.id && !p.adHoc && p.dueDate < e.nextPaymentDate && (p.status === "scheduled" || p.status === "awaiting_invoice" || p.status === "pending") && !p.invoiceNumber && !p.invoiceDocId && !p.preparedAt && p.invoiceAmount === undefined,
+      (p) => p.expenseId === e.id && !p.adHoc && slotDate(p) < e.nextPaymentDate && untouched(p) && !p.scheduledFor,
     );
     for (const p of orphans) {
       try {
@@ -59,7 +59,8 @@ export async function generateSchedule(expenses: Expense[], payments: Payment[],
   let created = 0;
   for (const e of expenses) {
     if (e.status !== "active" || e.archived) continue;
-    const missing = plannedDueDates(e, horizon).filter((d) => !existing.has(paymentIdFor(e.id, d)));
+    const moved = new Set(payments.filter((p) => p.expenseId === e.id && p.scheduledFor).map(slotDate));
+    const missing = plannedDueDates(e, horizon).filter((d) => !existing.has(paymentIdFor(e.id, d)) && !moved.has(d));
     if (!missing.length) continue;
     try {
       const n = await runTransaction(db, async (tx) => {
@@ -99,14 +100,17 @@ export async function generateSchedule(expenses: Expense[], payments: Payment[],
 /** Keep the expense's next payment date pointed at its earliest open obligation. */
 export async function syncNextPaymentDate(e: Expense, payments: Payment[], justClosedId?: string) {
   const open = payments
-    .filter((p) => p.expenseId === e.id && p.id !== justClosedId && isOpen(p))
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  let next = open[0]?.dueDate;
+    .filter((p) => p.expenseId === e.id && !p.adHoc && p.id !== justClosedId && isOpen(p))
+    .map(slotDate)
+    .sort();
+  let next: string | undefined = open[0];
   if (!next) {
     const latest = payments
       .filter((p) => p.expenseId === e.id && !p.adHoc)
-      .sort((a, b) => b.dueDate.localeCompare(a.dueDate))[0];
-    next = latest ? addInterval(latest.dueDate, e.paymentFrequency, e.customIntervalDays) : e.nextPaymentDate;
+      .map(slotDate)
+      .sort()
+      .pop();
+    next = latest ? addInterval(latest, e.paymentFrequency, e.customIntervalDays) : e.nextPaymentDate;
   }
   if (next && next !== e.nextPaymentDate) {
     await updateDoc(doc(fb().db, "expenses", e.id), { nextPaymentDate: next, updatedAt: nowISO() });
@@ -114,7 +118,7 @@ export async function syncNextPaymentDate(e: Expense, payments: Payment[], justC
 }
 
 const UNTOUCHED: PaymentStatus[] = ["scheduled", "awaiting_invoice", "pending"];
-const untouched = (p: Payment) => UNTOUCHED.includes(p.status) && !p.invoiceNumber && !p.invoiceDocId && !p.preparedAt && p.invoiceAmount === undefined;
+const untouched = (p: Payment) => UNTOUCHED.includes(p.status) && !p.invoiceNumber && !p.invoiceDocId && !p.preparedAt && p.invoiceAmount === undefined && !p.invoiceDate;
 
 /**
  * After an expense is edited, bring its not-yet-worked payments in line:
@@ -138,7 +142,7 @@ export async function applyExpenseChange(before: Expense, after: Expense, paymen
   let changed = 0;
   for (const p of mine) {
     const from = stillActive ? (before.nextPaymentDate < after.nextPaymentDate ? before.nextPaymentDate : after.nextPaymentDate) : today;
-    if (scheduleChanged && !planned.has(p.dueDate) && p.dueDate >= from) {
+    if (scheduleChanged && !p.scheduledFor && !planned.has(p.dueDate) && p.dueDate >= from) {
       // Remove obligations generated from the old schedule. Delete if allowed, otherwise cancel.
       try {
         await deleteDoc(doc(db, "payments", p.id));
