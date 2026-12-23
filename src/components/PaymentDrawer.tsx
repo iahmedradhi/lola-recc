@@ -9,6 +9,7 @@ import { useFeedback } from "./feedback";
 import { useAuth, useData } from "@/lib/store";
 import { getActor, updateRecord } from "@/lib/actions";
 import { syncNextPaymentDate } from "@/lib/schedule";
+import { payUsingCredit, splitWithCredit, undoCreditPayment } from "@/lib/credit";
 import { PAYMENT_METHODS } from "@/lib/constants";
 import { cn, fmtDate, fmtDateTime, fmtMoney, isOpen, label, nowISO, payableAmount, todayISO, fmtPayable, dueDateChange } from "@/lib/utils";
 import type { Payment, PaymentStatus } from "@/lib/types";
@@ -106,11 +107,13 @@ export default function PaymentDrawer({
   const [action, setAction] = useState<PaymentAction>(initialAction);
   const [form, setForm] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [useCredit, setUseCredit] = useState(true);
   const [uploadFor, setUploadFor] = useState<null | "invoice" | "payment_proof" | "other">(null);
 
   useEffect(() => setAction(initialAction), [paymentId, initialAction]);
   useEffect(() => {
     if (!p) return;
+    setUseCredit(true);
     setForm({
       invoiceNumber: p.invoiceNumber || "",
       invoiceDate: p.invoiceDate || (action === "invoice" ? todayISO() : ""),
@@ -152,6 +155,18 @@ export default function PaymentDrawer({
     if (ok) setAction(null);
   };
 
+  const credit = e?.creditBalance ?? 0;
+  const split = action === "confirm" && useCredit && credit > 0 ? splitWithCredit(num("paidAmount") ?? 0, credit) : null;
+  const runCredit = async (fn: () => Promise<void>, done: string) => {
+    setBusy(true);
+    const ok = await run(async () => {
+      await fn();
+      return true;
+    }, done);
+    setBusy(false);
+    if (ok) setAction(null);
+  };
+
   const submit = async () => {
     switch (action) {
       case "invoice":
@@ -176,6 +191,12 @@ export default function PaymentDrawer({
       case "send":
         return save({ status: "awaiting_confirmation", chequeNumber: f("chequeNumber") || undefined }, p.paymentMethod === "cheque" ? `cheque ${f("chequeNumber")} issued` : "sent to bank", "Marked as awaiting confirmation");
       case "confirm":
+        if (split && e)
+          return runCredit(async () => {
+            const { invoiceDate, ...dates } = billAndDueDates();
+            await payUsingCredit(p, e, num("paidAmount")!, { ...dates, ...(invoiceDate === undefined ? {} : { invoiceDate }), paidDate: f("paidDate"), ...(f("reference") ? { reference: f("reference") } : {}) });
+            await syncNextPaymentDate(e, payments, p.id);
+          }, "Bill settled");
         return save(
           { ...billAndDueDates(), status: "paid", paidAmount: num("paidAmount"), paidDate: f("paidDate"), reference: f("reference") || undefined, confirmedBy: actor, confirmedAt: nowISO() },
           `paid ${fmtMoney(num("paidAmount"), p.currency)} on ${f("paidDate")}${f("reference") ? ` (ref ${f("reference")})` : ""}`,
@@ -185,6 +206,11 @@ export default function PaymentDrawer({
           },
         );
       case "reopen":
+        if (p.creditUsed && e)
+          return runCredit(async () => {
+            await undoCreditPayment(p, e);
+            await syncNextPaymentDate(e, payments.map((x) => (x.id === p.id ? { ...x, status: "pending" as const } : x)));
+          }, "Payment reopened, credit returned");
         return save({ status: "pending", paidAmount: deleteField(), paidDate: deleteField(), confirmedAt: deleteField(), confirmedBy: deleteField() } as unknown as Partial<Payment>, "marked unpaid again", "Payment reopened", async () => {
           if (e) await syncNextPaymentDate(e, payments.map((x) => (x.id === p.id ? { ...x, status: "pending" as const } : x)));
         });
@@ -273,7 +299,9 @@ export default function PaymentDrawer({
                 {label.method(p.paymentMethod)}
                 {p.invoiceNumber ? ` · Invoice #${p.invoiceNumber}` : ""}
                 {p.reference ? ` · Ref ${p.reference}` : ""}
-                {p.paidAmount !== undefined && Math.abs(p.paidAmount - p.expectedAmount) > 0.001 ? ` · expected ${fmtMoney(p.expectedAmount, p.currency)}` : ""}
+                {p.creditUsed ? ` · ${fmtMoney(p.creditUsed, p.currency)} from credit` : ""}
+                {isOpen(p) && credit > 0 ? ` · ${fmtMoney(credit, p.currency)} credit available` : ""}
+                {p.paidAmount !== undefined && !p.creditUsed && Math.abs(p.paidAmount - p.expectedAmount) > 0.001 ? ` · expected ${fmtMoney(p.expectedAmount, p.currency)}` : ""}
               </p>
               <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-slate-200 pt-3 text-sm">
                 {[
@@ -336,7 +364,7 @@ export default function PaymentDrawer({
             <div className="grid grid-cols-2 gap-4 rounded-lg bg-slate-50 p-4 sm:grid-cols-3">
               <Stat label="Expected" value={fmtMoney(p.expectedAmount, p.currency)} />
               <Stat label="Invoice" value={p.invoiceAmount !== undefined ? fmtMoney(p.invoiceAmount, p.currency) : "—"} sub={p.invoiceNumber ? `#${p.invoiceNumber}` : undefined} />
-              <Stat label={p.paidAmount !== undefined ? "Paid" : "To pay"} value={fmtMoney(p.paidAmount ?? payableAmount(p), p.currency)} sub={p.paidDate ? fmtDate(p.paidDate) : undefined} />
+              <Stat label={p.paidAmount !== undefined ? "Paid" : "To pay"} value={fmtMoney(p.paidAmount ?? payableAmount(p), p.currency)} sub={p.creditUsed ? `${fmtMoney(p.creditUsed, p.currency)} from credit` : p.paidDate ? fmtDate(p.paidDate) : undefined} />
               <Stat label="Method" value={label.method(p.paymentMethod)} />
               <Stat label="Pay from" value={account ? account.name : "—"} />
               <Stat label="Reference" value={p.reference || p.chequeNumber || "—"} />
@@ -457,12 +485,25 @@ export default function PaymentDrawer({
 
         {action === "confirm" && (
           <div className="grid grid-cols-2 gap-3">
-            <Field label={`Amount paid (${p.currency})`} hint={!p.expectedAmount ? "Enter the actual bill amount" : undefined}>
+            <Field label={`${split ? "Bill amount" : "Amount paid"} (${p.currency})`} hint={!p.expectedAmount ? "Enter the actual bill amount" : undefined}>
               <Input type="number" step="0.001" value={f("paidAmount")} onChange={set("paidAmount")} autoFocus />
             </Field>
             <Field label="Payment date">
               <Input type="date" value={f("paidDate")} onChange={set("paidDate")} />
             </Field>
+            {credit > 0 && (
+              <div className="col-span-2 rounded-md bg-emerald-50 p-3 text-sm text-emerald-900">
+                <label className="flex items-center gap-2 font-medium">
+                  <input type="checkbox" checked={useCredit} onChange={(ev) => setUseCredit(ev.target.checked)} />
+                  Use account credit ({fmtMoney(credit, p.currency)} available)
+                </label>
+                {split && (num("paidAmount") ?? 0) > 0 && (
+                  <p className="mt-1 text-xs">
+                    {fmtMoney(split.fromCredit, p.currency)} from credit, {fmtMoney(split.cash, p.currency)} paid by you. Credit left: {fmtMoney(split.creditLeft, p.currency)}.
+                  </p>
+                )}
+              </div>
+            )}
             {billAndDueFields}
             <Field label={simple ? "Reference (optional)" : "Bank reference / transaction ID"} className="col-span-2">
               <Input value={f("reference")} onChange={set("reference")} />
@@ -476,7 +517,7 @@ export default function PaymentDrawer({
           </div>
         )}
 
-        {action === "reopen" && <p className="text-sm text-slate-600">{p.status === "cancelled" ? "This puts the cancelled payment back on the to-pay list." : "This puts the payment back to unpaid and removes the paid amount and date."}</p>}
+        {action === "reopen" && <p className="text-sm text-slate-600">{p.status === "cancelled" ? "This puts the cancelled payment back on the to-pay list." : `This puts the payment back to unpaid and removes the paid amount and date.${p.creditUsed ? ` ${fmtMoney(p.creditUsed, p.currency)} goes back to the account credit.` : ""}`}</p>}
 
         {action === "reconcile" && <p className="text-sm text-slate-600">Confirm this payment has been matched to the bank or card statement.</p>}
 

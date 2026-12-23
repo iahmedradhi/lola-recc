@@ -87,7 +87,10 @@ function PaymentsInner() {
 
   const bulkPaid = async () => {
     const unknown = sel.filter((p) => isOpen(p) && !payableAmount(p));
-    const eligible = sel.filter((p) => isOpen(p) && payableAmount(p) > 0);
+    const hasCredit = (p: Payment) => (maps.expense.get(p.expenseId)?.creditBalance ?? 0) > 0;
+    const inCredit = sel.filter((p) => isOpen(p) && payableAmount(p) > 0 && hasCredit(p));
+    if (inCredit.length) toast(`${inCredit.length} payment(s) skipped because the account is in credit. Open each one to use the credit.`, "info");
+    const eligible = sel.filter((p) => isOpen(p) && payableAmount(p) > 0 && !hasCredit(p));
     if (unknown.length) toast(`${unknown.length} payment(s) have no amount yet — open each one and enter the bill amount.`, "info");
     if (!eligible.length) return;
     if (!(await confirm({ title: `Mark ${eligible.length} payment(s) as paid today?`, message: `Each is recorded at its expected/invoice amount, paid ${todayISO()}. ` + [...groupBy(eligible, (p) => p.currency).entries()].map(([c, ps]) => fmtMoney(sum(ps, payableAmount), c)).join(" · "), confirmLabel: "Mark paid" }))) return;
@@ -156,6 +159,7 @@ function PaymentsInner() {
             Responsible: e?.responsible,
             Status: label.payStatus(p.status),
             "Paid amount": p.paidAmount,
+            "From credit": p.creditUsed,
             "Paid date": p.paidDate,
             Reference: p.reference || p.chequeNumber,
           };
@@ -306,7 +310,10 @@ function PaymentsInner() {
                     )}
                     {showMethod && <Td className="whitespace-nowrap text-xs">{label.method(p.paymentMethod)}</Td>}
                     <Td>{maps.entity.get(p.entityId)?.shortCode}</Td>
-                    <Td className="tabular whitespace-nowrap text-right font-medium">{fmtPayable(p)}</Td>
+                    <Td className="tabular whitespace-nowrap text-right font-medium">
+                      {fmtPayable(p)}
+                      {p.creditUsed ? <span className="block text-[11px] font-normal text-emerald-700">{fmtMoney(p.creditUsed, p.currency)} from credit</span> : isOpen(p) && (e?.creditBalance ?? 0) > 0 ? <span className="block text-[11px] font-normal text-emerald-700">account in credit</span> : null}
+                    </Td>
                     {simple && <Td className="whitespace-nowrap text-xs">{fmtDate(p.invoiceDate)}</Td>}
                     <Td className="whitespace-nowrap text-xs">
                       {fmtDate(p.dueDate)}

@@ -9,7 +9,8 @@ import { DocumentList, DocumentUploadModal, ExpenseStatusBadge, PaymentStatusBad
 import PaymentDrawer from "@/components/PaymentDrawer";
 import { SimpleBar, ChartCard } from "@/components/charts";
 import { useFeedback } from "@/components/feedback";
-import { createRecord } from "@/lib/actions";
+import { createRecord, updateRecord } from "@/lib/actions";
+import { outstanding } from "@/lib/credit";
 import { expenseStats } from "@/lib/metrics";
 import { actualAmount, fmtDate, fmtDateTime, fmtMoney, fmtMonth, label, monthKey, monthlyEquivalent, nextDueDate, todayISO } from "@/lib/utils";
 import type { Payment } from "@/lib/types";
@@ -91,6 +92,48 @@ function AdHocModal({ open, onClose, expenseId }: { open: boolean; onClose: () =
   );
 }
 
+function CreditModal({ onClose, expenseId }: { onClose: () => void; expenseId: string }) {
+  const { maps } = useData();
+  const { run } = useFeedback();
+  const e = maps.expense.get(expenseId)!;
+  const [amount, setAmount] = useState(String(e.creditBalance ?? ""));
+  const [busy, setBusy] = useState(false);
+  const valid = amount !== "" && Number(amount) >= 0;
+  const save = async () => {
+    setBusy(true);
+    const n = Math.round(Number(amount) * 1000) / 1000;
+    const ok = await run(async () => {
+      await updateRecord("expenses", e.id, { creditBalance: n }, `${e.name}: credit balance set to ${fmtMoney(n, e.currency)} (was ${fmtMoney(e.creditBalance ?? 0, e.currency)})`, e.entityId);
+      return true;
+    }, "Credit balance saved");
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Account credit"
+      description="The credit left on the latest statement. Bills you mark paid use it up first."
+      size="sm"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={save} loading={busy} disabled={!valid}>
+            Save credit
+          </Button>
+        </>
+      }
+    >
+      <Field label={`Credit balance (${e.currency})`} hint="Enter 0 if there is no credit">
+        <Input type="number" step="0.001" min={0} value={amount} onChange={(x) => setAmount(x.target.value)} autoFocus />
+      </Field>
+    </Modal>
+  );
+}
+
 function ViewInner() {
   const id = useSearchParams().get("id") || "";
   const { maps, payments, documents, activity, settings, loading } = useData();
@@ -99,6 +142,7 @@ function ViewInner() {
   const [drawer, setDrawer] = useState<string | null>(null);
   const [upload, setUpload] = useState(false);
   const [adhoc, setAdhoc] = useState(false);
+  const [creditOpen, setCreditOpen] = useState(false);
   const e = maps.expense.get(id);
   const simple = settings.simpleMode;
 
@@ -128,6 +172,8 @@ function ViewInner() {
   const v = maps.vendor.get(e.vendorId);
   const acct = e.paymentAccountId ? maps.account.get(e.paymentAccountId) : undefined;
   const fmt = (n?: number) => fmtMoney(n, e.currency);
+  const owed = outstanding(e.id, payments);
+  const credit = e.creditBalance ?? 0;
 
   return (
     <div>
@@ -210,6 +256,20 @@ function ViewInner() {
         />
       </Card>
       )}
+
+      <Card className="mb-4 flex flex-wrap items-center gap-x-10 gap-y-3 p-4">
+        <Stat
+          label="Outstanding"
+          value={owed.count === 0 ? "Nothing outstanding" : owed.amount ? fmt(owed.amount) : "Amount not entered"}
+          sub={owed.count ? `${owed.count} unpaid bill(s)${owed.amount && owed.unknown ? `, ${owed.unknown} without an amount` : ""}` : undefined}
+        />
+        <Stat label="Credit balance" value={credit > 0 ? <span className="text-emerald-700">{fmt(credit)}</span> : "None"} sub={credit > 0 ? "Used first when you mark a bill paid" : undefined} />
+        {can("edit") && (
+          <Button size="sm" variant="outline" className="ml-auto" onClick={() => setCreditOpen(true)}>
+            {credit > 0 ? "Update credit" : "Add credit"}
+          </Button>
+        )}
+      </Card>
 
       <Tabs
         className="mb-4"
@@ -314,7 +374,7 @@ function ViewInner() {
               </thead>
               <tbody>
                 {myPayments.map((p) => {
-                  const act = p.paidAmount ?? p.invoiceAmount;
+                  const act = p.paidAmount !== undefined ? p.paidAmount + (p.creditUsed ?? 0) : p.invoiceAmount;
                   const varPct = act !== undefined && p.expectedAmount ? ((act - p.expectedAmount) / p.expectedAmount) * 100 : undefined;
                   return (
                     <tr key={p.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setDrawer(p.id)}>
@@ -323,10 +383,13 @@ function ViewInner() {
                         {fmtDate(p.dueDate)}
                         {p.adHoc && <span className="ml-1 text-[10px] text-slate-400">one-off</span>}
                       </Td>
-                      <Td className="tabular text-right">{p.expectedAmount ? fmt(p.expectedAmount) : "Varies"}</Td>
+                      <Td className="tabular text-right">{(simple && p.invoiceAmount) || p.expectedAmount ? fmt((simple && p.invoiceAmount) || p.expectedAmount) : "Varies"}</Td>
                       {!simple && <Td className="text-xs">{p.invoiceNumber || (p.invoiceDocId ? "attached" : "—")}</Td>}
                       {!simple && <Td className="tabular text-right">{fmt(p.invoiceAmount)}</Td>}
-                      <Td className="tabular text-right font-medium">{fmt(p.paidAmount)}</Td>
+                      <Td className="tabular text-right font-medium">
+                        {fmt(p.paidAmount)}
+                        {!!p.creditUsed && <span className="block text-[11px] font-normal text-emerald-700">{fmt(p.creditUsed)} from credit</span>}
+                      </Td>
                       <Td className="whitespace-nowrap text-xs">{fmtDate(p.paidDate)}</Td>
                       {!simple && <Td className={`tabular text-right text-xs ${varPct && Math.abs(varPct) > (e.varianceThresholdPct ?? settings.varianceThresholdPct) ? "font-semibold text-red-600" : "text-slate-500"}`}>
                         {varPct !== undefined ? `${varPct > 0 ? "+" : ""}${varPct.toFixed(1)}%` : "—"}
@@ -370,6 +433,7 @@ function ViewInner() {
 
       {drawer && <PaymentDrawer paymentId={drawer} onClose={() => setDrawer(null)} />}
       <DocumentUploadModal open={upload} onClose={() => setUpload(false)} defaults={{ docType: "contract", entityId: e.entityId, expenseId: e.id, vendorId: e.vendorId }} />
+      {creditOpen && <CreditModal onClose={() => setCreditOpen(false)} expenseId={e.id} />}
       {adhoc && <AdHocModal open={adhoc} onClose={() => setAdhoc(false)} expenseId={e.id} />}
     </div>
   );

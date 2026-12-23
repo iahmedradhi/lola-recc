@@ -407,6 +407,7 @@ function ExpensesInner() {
             Type: e.costType,
             Currency: e.currency,
             "Expected amount": e.expectedAmount,
+            "Credit balance": e.creditBalance,
             "Min amount": e.minAmount,
             "Max amount": e.maxAmount,
             "Monthly equivalent": Number(monthlyEquivalent(e).toFixed(3)),
@@ -512,7 +513,10 @@ function ExpensesInner() {
                   <Td>{maps.entity.get(e.entityId)?.shortCode}</Td>
                   <Td className="max-w-[150px] truncate text-xs">{e.category}</Td>
                   <Td className="text-xs">{label.frequency(e.paymentFrequency)}</Td>
-                  <Td className="tabular whitespace-nowrap text-right">{e.expectedAmount ? fmtMoney(e.expectedAmount, e.currency) : "Varies"}</Td>
+                  <Td className="tabular whitespace-nowrap text-right">
+                    {e.expectedAmount ? fmtMoney(e.expectedAmount, e.currency) : "Varies"}
+                    {(e.creditBalance ?? 0) > 0 && <span className="block text-[11px] text-emerald-700">{fmtMoney(e.creditBalance, e.currency)} in credit</span>}
+                  </Td>
                   {!simple && <Td className="tabular whitespace-nowrap text-right text-slate-600">{fmtMoney(toBase(monthlyEquivalent(e), e.currency, settings), settings.baseCurrency)}</Td>}
                   <Td className="whitespace-nowrap text-xs">{e.status === "active" ? fmtDate(nextDueDate(e, payments)) : "—"}</Td>
                   {!simple && <Td className="whitespace-nowrap text-xs">{label.method(e.paymentMethod)}</Td>}

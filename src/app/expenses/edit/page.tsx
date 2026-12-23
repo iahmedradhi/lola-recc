@@ -63,8 +63,8 @@ function EditInner() {
     if (loading || d) return;
     const src = maps.expense.get(id || dup || "");
     if (src) {
-      const { id: _i, code, createdAt: _c, createdBy: _b, updatedAt: _u, ...rest } = src;
-      void _i; void _c; void _b; void _u;
+      const { id: _i, code, createdAt: _c, createdBy: _b, updatedAt: _u, creditBalance: _cr, ...rest } = src;
+      void _i; void _c; void _b; void _u; void _cr; // credit is changed on the expense page, never by saving this form
       setD(dup ? { ...rest, name: `${rest.name} (copy)`, status: "active", archived: false } : { ...rest, code });
     } else {
       const ent = entityFilter !== "all" ? maps.entity.get(entityFilter) : entities.length === 1 ? entities[0] : undefined;

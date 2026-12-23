@@ -94,6 +94,8 @@ export interface Expense {
 
   costType: "fixed" | "variable";
   expectedAmount: number;
+  /** Credit the vendor holds for this account, used up by future bills. */
+  creditBalance?: number;
   minAmount?: number;
   maxAmount?: number;
   currency: string;
@@ -135,7 +137,9 @@ export interface Payment {
   invoiceAmount?: number;
   invoiceDocId?: string;
   amountToPay?: number;
+  /** Cash paid. Excludes anything taken from the account's credit. */
   paidAmount?: number;
+  creditUsed?: number;
   paidDate?: string;
   reference?: string;
   chequeNumber?: string;
